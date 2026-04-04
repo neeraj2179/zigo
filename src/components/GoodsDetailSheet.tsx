@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { useTranslation } from 'react-i18next';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -16,20 +17,20 @@ const GREEN = '#22C55E';
 const LIGHT_GREEN = '#F0FDF4';
 
 const CATEGORIES = [
-    { id: '1', label: 'Electrical', icon: 'flash-outline' },
-    { id: '2', label: 'Furniture', icon: 'bed-outline' },
-    { id: '3', label: 'Food/Fresh', icon: 'restaurant-outline' },
-    { id: '4', label: 'FMCG', icon: 'cart-outline' },
-    { id: '5', label: 'Documents', icon: 'document-text-outline' },
-    { id: '6', label: 'Clothing', icon: 'shirt-outline' },
-    { id: '7', label: 'Medicine', icon: 'medical-outline' },
-    { id: '8', label: 'Fragile', icon: 'wine-outline' },
-    { id: '9', label: 'Others', icon: 'ellipsis-horizontal-outline' },
+    { id: '1', label: 'electrical', icon: 'flash-outline' },
+    { id: '2', label: 'furniture', icon: 'bed-outline' },
+    { id: '3', label: 'foodFresh', icon: 'restaurant-outline' },
+    { id: '4', label: 'fmcg', icon: 'cart-outline' },
+    { id: '5', label: 'documents', icon: 'document-text-outline' },
+    { id: '6', label: 'clothing', icon: 'shirt-outline' },
+    { id: '7', label: 'medicine', icon: 'medical-outline' },
+    { id: '8', label: 'fragile', icon: 'wine-outline' },
+    { id: '9', label: 'others', icon: 'ellipsis-horizontal-outline' },
 ];
 
 const WEIGHTS = ['< 20 kg', '20 - 100 kg', '100 - 500 kg', '> 500 kg'];
 const VALUES = ['< ₹5,000', '₹5,000 - ₹50,000', '> ₹50,000'];
-const QUANTITIES = ['1', '2', '5', '12', '20', '50+', '1', '2', '5', '12', '20', '50+'];
+const QUANTITIES = ['1', '2', '5', '12', '20', '50+'];
 const PACKAGE_TYPES = ['Box/Carton', 'Bag', 'Pallet', 'Crate', 'Other'];
 
 interface GoodsItem {
@@ -66,6 +67,7 @@ export default function GoodsDetailSheet({
 }: Props) {
     const bottomSheetRef = useRef<BottomSheet>(null);
     const snapPoints = useMemo(() => ['95%'], []);
+    const { t } = useTranslation();
 
     const [items, setItems] = useState<GoodsItem[]>([]);
     const [selectedCategoryId, setSelectedCategoryId] = useState<string>('1');
@@ -119,9 +121,9 @@ export default function GoodsDetailSheet({
         <View style={styles.chipGroup}>
             <Text style={styles.packageLabel}>{label}</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipScroll}>
-                {options.map(opt => (
+                {options.map((opt, idx) => (
                     <TouchableOpacity
-                        key={opt}
+                        key={`${opt}-${idx}`}
                         style={[styles.miniChip, currentValue === opt && styles.miniChipSelected]}
                         onPress={() => onSelect(opt)}
                     >
@@ -158,7 +160,7 @@ export default function GoodsDetailSheet({
                     )}
                 </View>
                 <Text style={[styles.catLabel, itemCount > 0 && styles.catLabelActive]}>
-                    {item.label}
+                    {t(item.label)}
                 </Text>
             </TouchableOpacity>
         );
@@ -170,7 +172,7 @@ export default function GoodsDetailSheet({
         const selectedId = isPickup ? item.pickupLocId : item.dropLocId;
         const selectedLoc = locationList.find(l => l.id === selectedId) || locationList[0];
 
-        const label = isPickup ? 'PICKUP POINT' : 'DROP POINT';
+        const label = isPickup ? t('pickupPoint') : t('dropPoint');
         const icon = isPickup ? 'pin' : 'location';
         const iconColor = isPickup ? GREEN : '#EF4444';
 
@@ -181,7 +183,7 @@ export default function GoodsDetailSheet({
                     <View style={styles.staticStopContainer}>
                         <Ionicons name={icon} size={14} color={iconColor} />
                         <Text style={styles.staticStopText} numberOfLines={1}>
-                            {selectedLoc?.location?.name || (isPickup ? 'Pickup 1' : 'Drop 1')}
+                            {selectedLoc?.location?.name || (isPickup ? t('pickup') + ' 1' : t('dropoff') + ' 1')}
                         </Text>
                     </View>
                 </View>
@@ -198,7 +200,7 @@ export default function GoodsDetailSheet({
                     <View style={styles.locationPickerLeft}>
                         <Ionicons name={icon} size={16} color={iconColor} />
                         <Text style={styles.locationPickerText} numberOfLines={1}>
-                            {selectedLoc?.location?.name || (isPickup ? 'Pickup' : 'Drop')}
+                            {selectedLoc?.location?.name || (isPickup ? t('pickup') : t('dropoff'))}
                         </Text>
                     </View>
                     <Ionicons name="chevron-forward" size={16} color="#9CA3AF" />
@@ -218,7 +220,7 @@ export default function GoodsDetailSheet({
                         <View style={styles.categoryIconHeader}>
                             <Ionicons name={category.icon as any} size={20} color={GREEN} />
                         </View>
-                        <Text style={styles.packageCardTitle}>{category.label}</Text>
+                        <Text style={styles.packageCardTitle}>{t(category.label)}</Text>
                     </View>
                     <TouchableOpacity onPress={() => removeItem(item.id)} style={styles.removeBtn}>
                         <Ionicons name="trash" size={18} color="#EF4444" />
@@ -227,9 +229,9 @@ export default function GoodsDetailSheet({
 
                 {/* Selection Groups */}
                 <View style={styles.selectionGrid}>
-                    {renderChipGroup('Package Type', PACKAGE_TYPES, item.packageType, (val) => updateItem(item.id, { packageType: val }))}
-                    {renderChipGroup('Quantity', QUANTITIES, item.quantity, (val) => updateItem(item.id, { quantity: val }))}
-                    {renderChipGroup('Weight Range', WEIGHTS, item.weight, (val) => updateItem(item.id, { weight: val }))}
+                    {renderChipGroup(t('packageType'), PACKAGE_TYPES.map(p => t(p.toLowerCase().replace(' ', ''))), item.packageType, (val) => updateItem(item.id, { packageType: val }))}
+                    {renderChipGroup(t('quantity'), QUANTITIES, item.quantity, (val) => updateItem(item.id, { quantity: val }))}
+                    {renderChipGroup(t('weightRange'), WEIGHTS, item.weight, (val) => updateItem(item.id, { weight: val }))}
                 </View>
 
                 <View style={styles.dividerLight} />
@@ -267,7 +269,7 @@ export default function GoodsDetailSheet({
                 >
                     <View style={styles.modalContent}>
                         <View style={styles.modalHeader}>
-                            <Text style={styles.modalTitle}>Select {isPickup ? 'Pickup' : 'Drop'} Point</Text>
+                            <Text style={styles.modalTitle}>{isPickup ? t('selectPickupPoint') : t('selectDropPoint')}</Text>
                             <TouchableOpacity onPress={() => setPickingLocation(null)}>
                                 <Ionicons name="close" size={20} color="#6B7280" />
                             </TouchableOpacity>
@@ -298,8 +300,8 @@ export default function GoodsDetailSheet({
                                             />
                                         </View>
                                         <View>
-                                            <Text style={styles.optionName}>{opt.location?.name || `${isPickup ? 'Pickup' : 'Drop'} ${idx + 1}`}</Text>
-                                            <Text style={styles.optionAddr} numberOfLines={1}>{opt.location?.address || 'Set address in home'}</Text>
+                                            <Text style={styles.optionName}>{opt.location?.name || `${isPickup ? t('pickup') : t('dropoff')} ${idx + 1}`}</Text>
+                                            <Text style={styles.optionAddr} numberOfLines={1}>{opt.location?.address || t('addressWillAppear')}</Text>
                                         </View>
                                     </View>
                                     {selectedId === opt.id && (
@@ -329,7 +331,7 @@ export default function GoodsDetailSheet({
                 contentContainerStyle={styles.scrollContent}
             >
                 <View style={styles.header}>
-                    <Text style={styles.headerTitle}>Select Goods Category</Text>
+                    <Text style={styles.headerTitle}>{t('selectGoodsCategory')}</Text>
                     <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
                         <Ionicons name="close" size={24} color="#000" />
                     </TouchableOpacity>
@@ -349,7 +351,7 @@ export default function GoodsDetailSheet({
                         style={styles.confirmBtn}
                         onPress={() => onConfirm(items)}
                     >
-                        <Text style={styles.confirmBtnText}>Confirm and Continue</Text>
+                        <Text style={styles.confirmBtnText}>{t('confirmAndContinue')}</Text>
                         <Ionicons name="arrow-forward" size={18} color="#fff" style={{ marginLeft: 8 }} />
                     </TouchableOpacity>
                 </View>

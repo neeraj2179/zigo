@@ -1,463 +1,218 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import React from 'react';
+import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
     ScrollView,
-    StatusBar,
     StyleSheet,
     Text,
     TouchableOpacity,
-    View
+    View,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Colors } from '../src/constants/Colors';
+import LocationCard from '../src/features/booking/components/LocationCard';
 import { useBookingStore } from '../src/store/useBookingStore';
-
-// ─── Theme ───────────────────────────────────────────────────────────────────
-const GREEN = '#22C55E';
-const GREEN_LIGHT = '#F0FDF4';
-const RED = '#EF4444';
-const RED_LIGHT = '#FEF2F2';
-const BG = '#F4F6F9';
-const WHITE = '#FFFFFF';
-const TEXT_DARK = '#111827';
-const TEXT_MUTED = '#9CA3AF';
-const BORDER = '#E5E7EB';
+import GoodsDetailSheet from '../src/components/GoodsDetailSheet';
 
 export default function RoutePlannerScreen() {
     const router = useRouter();
-    const insets = useSafeAreaInsets();
+    const { t } = useTranslation();
+    const { 
+        pickups, 
+        drops, 
+        setAddressSheetType, 
+        setActiveAddressId, 
+        activeAddressId,
+        addPickup, 
+        addDrop,
+        setGoods 
+    } = useBookingStore();
 
-    const { pickups, setPickups, drops, setDrops, addPickup, addDrop } =
-        useBookingStore();
+    const [isGoodsSheetVisible, setGoodsSheetVisible] = useState(false);
 
-    const removePickup = (id: string) =>
-        pickups.length > 1 && setPickups(pickups.filter(p => p.id !== id));
+    const handleLocationPress = (id: string, type: 'pickup' | 'drop') => {
+        setAddressSheetType(type);
+        setActiveAddressId(id);
+        router.push('/drop');
+    };
 
-    const removeDrop = (id: string) =>
-        drops.length > 1 && setDrops(drops.filter(d => d.id !== id));
+    const handleConfirmRoute = () => {
+        // Validate if at least one pickup and one drop are set
+        const hasPickup = pickups.some(p => p.location !== null);
+        const hasDrop = drops.some(d => d.location !== null);
+
+        if (!hasPickup || !hasDrop) {
+            alert(t('setBothLocations'));
+            return;
+        }
+
+        setGoodsSheetVisible(true);
+    };
+
+    const handleGoodsConfirm = (data: any) => {
+        setGoods(data);
+        setGoodsSheetVisible(false);
+        // Navigate after short delay for sheet animation
+        setTimeout(() => router.push('/select-vehicle'), 300);
+    };
 
     return (
-        <View style={[styles.container, { paddingTop: insets.top }]}>
-            <StatusBar barStyle="dark-content" backgroundColor={WHITE} />
-
-            {/* ── Header ── */}
+        <View style={styles.container}>
+            {/* Header */}
             <View style={styles.header}>
                 <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
-                    <Ionicons name="chevron-back" size={20} color={TEXT_DARK} />
+                    <Ionicons name="chevron-back" size={24} color="#111" />
                 </TouchableOpacity>
                 <View>
-                    <Text style={styles.headerTitle}>Plan Your Route</Text>
-                    <Text style={styles.headerSub}>Set pickup & delivery points</Text>
+                    <Text style={styles.title}>{t('planYourRoute')}</Text>
+                    <Text style={styles.subtitle}>{t('routeSub')}</Text>
                 </View>
-                <View style={{ width: 44 }} />
             </View>
 
-            <ScrollView
-                showsVerticalScrollIndicator={false}
-                contentContainerStyle={styles.scroll}
-            >
-                {/* ── Route Card ── */}
-                <View style={styles.card}>
-
-                    {/* PICKUPS */}
-                    <View style={styles.sectionHeader}>
-                        <View style={styles.sectionBadge}>
-                            <View style={[styles.badgeDot, { backgroundColor: GREEN }]} />
-                            <Text style={styles.sectionLabel}>PICKUP</Text>
-                        </View>
-                        <TouchableOpacity style={[styles.addBtn, { backgroundColor: GREEN_LIGHT }]} onPress={addPickup}>
-                            <Ionicons name="add" size={14} color={GREEN} />
-                            <Text style={[styles.addText, { color: GREEN }]}>Add Stop</Text>
-                        </TouchableOpacity>
-                    </View>
-
-                    {pickups.map((p, index) => (
-                        <View key={p.id} style={styles.stopRow}>
-                            {/* Timeline */}
-                            <View style={styles.timeline}>
-                                <View style={[styles.timelineDot, { backgroundColor: GREEN, borderColor: GREEN + '33' }]} />
-                                {(index < pickups.length - 1 || drops.length > 0) && (
-                                    <View style={[styles.timelineLine, { backgroundColor: GREEN + '40' }]} />
-                                )}
-                            </View>
-
-                            <TouchableOpacity
-                                style={styles.stopCard}
-                                onPress={() => router.push({ pathname: '/drop', params: { id: p.id, type: 'pickup' } })}
-                                activeOpacity={0.75}
-                            >
-                                <View style={styles.stopCardInner}>
-                                    <View style={{ flex: 1 }}>
-                                        <Text style={styles.stopType}>Pickup {pickups.length > 1 ? index + 1 : ''}</Text>
-                                        <Text
-                                            style={[styles.stopAddress, !p.location && styles.stopPlaceholder]}
-                                            numberOfLines={1}
-                                        >
-                                            {p.location?.address || 'Tap to set pickup location'}
-                                        </Text>
-                                    </View>
-                                    <View style={styles.stopActions}>
-                                        <Ionicons name="chevron-forward" size={16} color={TEXT_MUTED} />
-                                        {pickups.length > 1 && (
-                                            <TouchableOpacity onPress={() => removePickup(p.id)} style={styles.removeBtn}>
-                                                <Ionicons name="close" size={14} color={RED} />
-                                            </TouchableOpacity>
-                                        )}
-                                    </View>
-                                </View>
-                            </TouchableOpacity>
-                        </View>
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
+                {/* Pickup Section */}
+                <View style={styles.section}>
+                    <Text style={styles.sectionLabel}>{t('pickupPoint')}</Text>
+                    {pickups.map((p, idx) => (
+                        <LocationCard
+                            key={p.id}
+                            entry={p}
+                            index={idx}
+                            type="pickup"
+                            onPress={() => handleLocationPress(p.id, 'pickup')}
+                            showBottomConnector={idx < pickups.length - 1 || drops.length > 0}
+                        />
                     ))}
-
-                    {/* Divider between sections */}
-                    <View style={styles.dividerRow}>
-                        <View style={[styles.timelineLine, { backgroundColor: '#D1D5DB', height: 20, marginLeft: 10 }]} />
-                        <View style={styles.swapBadge}>
-                            <Ionicons name="swap-vertical" size={14} color={TEXT_MUTED} />
-                        </View>
-                    </View>
-
-                    {/* DROPS */}
-                    <View style={styles.sectionHeader}>
-                        <View style={styles.sectionBadge}>
-                            <View style={[styles.badgeDot, { backgroundColor: RED }]} />
-                            <Text style={styles.sectionLabel}>DROP OFF</Text>
-                        </View>
-                        <TouchableOpacity style={[styles.addBtn, { backgroundColor: RED_LIGHT }]} onPress={addDrop}>
-                            <Ionicons name="add" size={14} color={RED} />
-                            <Text style={[styles.addText, { color: RED }]}>Add Stop</Text>
-                        </TouchableOpacity>
-                    </View>
-
-                    {drops.map((d, index) => (
-                        <View key={d.id} style={styles.stopRow}>
-                            <View style={styles.timeline}>
-                                <View style={[styles.timelineDot, { backgroundColor: RED, borderColor: RED + '33' }]} />
-                                {index < drops.length - 1 && (
-                                    <View style={[styles.timelineLine, { backgroundColor: RED + '40' }]} />
-                                )}
-                            </View>
-
-                            <TouchableOpacity
-                                style={styles.stopCard}
-                                onPress={() => router.push({ pathname: '/drop', params: { id: d.id, type: 'drop' } })}
-                                activeOpacity={0.75}
-                            >
-                                <View style={styles.stopCardInner}>
-                                    <View style={{ flex: 1 }}>
-                                        <Text style={styles.stopType}>Drop Off {drops.length > 1 ? index + 1 : ''}</Text>
-                                        <Text
-                                            style={[styles.stopAddress, !d.location && styles.stopPlaceholder]}
-                                            numberOfLines={1}
-                                        >
-                                            {d.location?.address || 'Tap to set drop location'}
-                                        </Text>
-                                    </View>
-                                    <View style={styles.stopActions}>
-                                        <Ionicons name="chevron-forward" size={16} color={TEXT_MUTED} />
-                                        {drops.length > 1 && (
-                                            <TouchableOpacity onPress={() => removeDrop(d.id)} style={styles.removeBtn}>
-                                                <Ionicons name="close" size={14} color={RED} />
-                                            </TouchableOpacity>
-                                        )}
-                                    </View>
-                                </View>
-                            </TouchableOpacity>
-                        </View>
-                    ))}
+                    <TouchableOpacity style={styles.addBtn} onPress={addPickup}>
+                        <Ionicons name="add-circle-outline" size={20} color={Colors.primary} />
+                        <Text style={styles.addBtnText}>{t('addStop')}</Text>
+                    </TouchableOpacity>
                 </View>
 
-                {/* ── Quick Actions ── */}
-                <Text style={styles.quickTitle}>Quick Select</Text>
-                <View style={styles.quickActions}>
-                    <TouchableOpacity
-                        style={styles.quickBtn}
-                        onPress={() => router.push('/address-details')}
-                        activeOpacity={0.8}
-                    >
-                        <View style={[styles.quickIcon, { backgroundColor: GREEN_LIGHT }]}>
-                            <Ionicons name="map-outline" size={20} color={GREEN} />
-                        </View>
-                        <Text style={styles.quickText}>Select on Map</Text>
-                        <Ionicons name="chevron-forward" size={14} color={TEXT_MUTED} />
+                {/* Drop Section */}
+                <View style={[styles.section, { marginTop: 20 }]}>
+                    <Text style={styles.sectionLabel}>{t('dropPoint')}</Text>
+                    {drops.map((d, idx) => (
+                        <LocationCard
+                            key={d.id}
+                            entry={d}
+                            index={idx}
+                            type="drop"
+                            onPress={() => handleLocationPress(d.id, 'drop')}
+                            showBottomConnector={idx < drops.length - 1}
+                        />
+                    ))}
+                    <TouchableOpacity style={styles.addBtn} onPress={addDrop}>
+                        <Ionicons name="add-circle-outline" size={20} color={Colors.primary} />
+                        <Text style={styles.addBtnText}>{t('addStop')}</Text>
                     </TouchableOpacity>
-
-                    <TouchableOpacity
-                        style={styles.quickBtn}
-                        onPress={() => router.push('/saved-addresses')}
-                        activeOpacity={0.8}
-                    >
-                        <View style={[styles.quickIcon, { backgroundColor: '#EEF2FF' }]}>
-                            <Ionicons name="bookmark-outline" size={20} color="#6366F1" />
-                        </View>
-                        <Text style={styles.quickText}>Saved Addresses</Text>
-                        <Ionicons name="chevron-forward" size={14} color={TEXT_MUTED} />
-                    </TouchableOpacity>
+                </View>
+                {/* Quick Select Grid */}
+                <View style={styles.quickSelectSection}>
+                    <Text style={styles.quickSelectTitle}>{t('quickSelect')}</Text>
+                    <View style={styles.grid}>
+                        <TouchableOpacity 
+                            style={styles.gridItem}
+                            onPress={() => {
+                                // Default to first pickup if nothing else is active
+                                if (!activeAddressId) {
+                                    setAddressSheetType('pickup');
+                                    setActiveAddressId(pickups[0].id);
+                                }
+                                router.push({ pathname: '/select-on-map', params: { returnTo: 'address-details' } });
+                            }}
+                        >
+                            <Ionicons name="map-outline" size={24} color={Colors.primary} />
+                            <Text style={styles.gridText}>{t('selectOnMap')}</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity style={styles.gridItem}>
+                            <Ionicons name="bookmark-outline" size={24} color={Colors.primary} />
+                            <Text style={styles.gridText}>{t('savedAddresses')}</Text>
+                        </TouchableOpacity>
+                    </View>
                 </View>
             </ScrollView>
 
-            {/* ── Footer ── */}
-            <View style={[styles.footer, { paddingBottom: insets.bottom + 12 }]}>
+            {/* Footer Action */}
+            <View style={styles.footer}>
                 <TouchableOpacity
                     style={styles.confirmBtn}
-                    onPress={() => router.back()}
-                    activeOpacity={0.85}
+                    onPress={handleConfirmRoute}
                 >
-                    <Ionicons name="checkmark-circle-outline" size={20} color={WHITE} />
-                    <Text style={styles.confirmText}>Confirm Route</Text>
-                    <Ionicons name="arrow-forward" size={18} color={WHITE} style={{ marginLeft: 4 }} />
+                    <Text style={styles.confirmText}>{t('confirmRoute')}</Text>
+                    <Ionicons name="checkmark-circle" size={20} color="#fff" />
                 </TouchableOpacity>
             </View>
+
+            <GoodsDetailSheet
+                visible={isGoodsSheetVisible}
+                pickups={pickups.filter(p => p.location !== null)}
+                drops={drops.filter(d => d.location !== null)}
+                onConfirm={handleGoodsConfirm}
+                onClose={() => setGoodsSheetVisible(false)}
+            />
         </View>
     );
 }
 
 const styles = StyleSheet.create({
-    container: {
-        flex: 1,
-        backgroundColor: BG,
-    },
-
-    // ── Header ──
+    container: { flex: 1, backgroundColor: '#fff' },
     header: {
         flexDirection: 'row',
         alignItems: 'center',
-        justifyContent: 'space-between',
-        paddingHorizontal: 16,
-        paddingVertical: 14,
-        backgroundColor: WHITE,
+        paddingTop: 60,
+        paddingBottom: 20,
+        paddingHorizontal: 20,
         borderBottomWidth: 1,
-        borderBottomColor: BORDER,
+        borderBottomColor: '#F3F4F6',
     },
-    backBtn: {
-        width: 40,
-        height: 40,
-        borderRadius: 20,
-        backgroundColor: BG,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    headerTitle: {
-        fontSize: 17,
-        fontWeight: '800',
-        color: TEXT_DARK,
-        textAlign: 'center',
-    },
-    headerSub: {
-        fontSize: 11,
-        color: TEXT_MUTED,
-        textAlign: 'center',
-        marginTop: 1,
-    },
-
-    // ── Scroll ──
-    scroll: {
-        padding: 16,
-        paddingBottom: 8,
-    },
-
-    // ── Route Card ──
-    card: {
-        backgroundColor: WHITE,
-        borderRadius: 20,
-        padding: 16,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.06,
-        shadowRadius: 12,
-        elevation: 4,
-    },
-
-    sectionHeader: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        marginBottom: 10,
-    },
-    sectionBadge: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 6,
-    },
-    badgeDot: {
-        width: 8,
-        height: 8,
-        borderRadius: 4,
-    },
-    sectionLabel: {
-        fontSize: 10,
-        fontWeight: '800',
-        color: TEXT_MUTED,
-        letterSpacing: 1.5,
-    },
+    backBtn: { marginRight: 15 },
+    title: { fontSize: 22, fontWeight: '800', color: '#111' },
+    subtitle: { fontSize: 14, color: '#6B7280', marginTop: 2 },
+    scroll: { padding: 20 },
+    section: { marginBottom: 10 },
+    sectionLabel: { fontSize: 12, fontWeight: '800', color: '#9CA3AF', letterSpacing: 1, marginBottom: 15 },
     addBtn: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 4,
-        paddingHorizontal: 12,
-        paddingVertical: 6,
-        borderRadius: 20,
-    },
-    addText: {
-        fontSize: 12,
-        fontWeight: '700',
-    },
-
-    // ── Stop Row ──
-    stopRow: {
-        flexDirection: 'row',
-        alignItems: 'flex-start',
-        marginBottom: 4,
-    },
-    timeline: {
-        alignItems: 'center',
-        width: 24,
-        marginTop: 14,
-    },
-    timelineDot: {
-        width: 14,
-        height: 14,
-        borderRadius: 7,
-        borderWidth: 3,
-    },
-    timelineLine: {
-        width: 2,
-        height: 50,
-        borderRadius: 2,
-        marginTop: 3,
-    },
-    stopCard: {
-        flex: 1,
-        backgroundColor: BG,
-        borderRadius: 14,
-        marginLeft: 10,
-        marginBottom: 8,
-        overflow: 'hidden',
-    },
-    stopCardInner: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: 14,
-        paddingVertical: 12,
-    },
-    stopType: {
-        fontSize: 10,
-        fontWeight: '700',
-        color: TEXT_MUTED,
-        letterSpacing: 0.5,
-        marginBottom: 2,
-        textTransform: 'uppercase',
-    },
-    stopAddress: {
-        fontSize: 14,
-        fontWeight: '700',
-        color: TEXT_DARK,
-    },
-    stopPlaceholder: {
-        color: TEXT_MUTED,
-        fontWeight: '500',
-    },
-    stopActions: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 6,
-        marginLeft: 8,
-    },
-    removeBtn: {
-        width: 22,
-        height: 22,
-        borderRadius: 11,
-        backgroundColor: RED_LIGHT,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-
-    // ── Divider ──
-    dividerRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        marginVertical: 6,
         gap: 8,
+        paddingVertical: 12,
+        paddingHorizontal: 15,
+        backgroundColor: '#F0FDF4',
+        borderRadius: 12,
+        marginTop: 10,
+        alignSelf: 'flex-start',
     },
-    swapBadge: {
-        width: 28,
-        height: 28,
-        borderRadius: 14,
-        backgroundColor: BG,
-        alignItems: 'center',
-        justifyContent: 'center',
-        borderWidth: 1,
-        borderColor: BORDER,
-    },
-
-    // ── Quick Actions ──
-    quickTitle: {
-        fontSize: 11,
-        fontWeight: '800',
-        color: TEXT_MUTED,
-        letterSpacing: 1.2,
-        marginTop: 20,
-        marginBottom: 10,
-        paddingLeft: 4,
-    },
-    quickActions: {
-        gap: 10,
-    },
-    quickBtn: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: WHITE,
-        borderRadius: 14,
-        paddingHorizontal: 14,
-        paddingVertical: 14,
-        gap: 12,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.04,
-        shadowRadius: 8,
-        elevation: 2,
-    },
-    quickIcon: {
-        width: 38,
-        height: 38,
-        borderRadius: 10,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    quickText: {
+    addBtnText: { color: Colors.primary, fontWeight: '700', fontSize: 14 },
+    quickSelectSection: { marginTop: 30 },
+    quickSelectTitle: { fontSize: 16, fontWeight: '700', color: '#111', marginBottom: 15 },
+    grid: { flexDirection: 'row', gap: 15 },
+    gridItem: {
         flex: 1,
-        fontSize: 14,
-        fontWeight: '700',
-        color: TEXT_DARK,
+        backgroundColor: '#F9FAFB',
+        padding: 20,
+        borderRadius: 20,
+        alignItems: 'center',
+        gap: 10,
+        borderWidth: 1,
+        borderColor: '#F3F4F6',
     },
-
-    // ── Footer ──
+    gridText: { fontSize: 14, fontWeight: '600', color: '#374151' },
     footer: {
-        backgroundColor: WHITE,
-        paddingHorizontal: 16,
-        paddingTop: 12,
+        padding: 20,
+        paddingBottom: 40,
         borderTopWidth: 1,
-        borderTopColor: BORDER,
+        borderTopColor: '#F3F4F6',
     },
     confirmBtn: {
-        backgroundColor: GREEN,
-        borderRadius: 16,
-        paddingVertical: 16,
+        backgroundColor: Colors.primary,
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
-        gap: 8,
-        shadowColor: GREEN,
-        shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.35,
-        shadowRadius: 12,
-        elevation: 8,
+        gap: 10,
+        paddingVertical: 18,
+        borderRadius: 18,
     },
-    confirmText: {
-        color: WHITE,
-        fontSize: 16,
-        fontWeight: '800',
-        letterSpacing: 0.3,
-    },
+    confirmText: { color: '#fff', fontSize: 18, fontWeight: '800' },
 });

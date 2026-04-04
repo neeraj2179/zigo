@@ -1,15 +1,19 @@
-import { Ionicons } from '@expo/vector-icons';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useEffect, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Alert, ScrollView, StyleSheet, View } from 'react-native';
 
-import { Colors, Spacing } from '../src/constants/Colors';
+import { Colors } from '../src/constants/Colors';
 import { useBookingStore } from '../src/store/useBookingStore';
 
-import AddOnServices from '../src/components/AddOnsBlock';
 import AddressDetailSheet from '../src/components/AddressDetailSheet';
+import BusinessServices from '../src/components/BusinessServices';
+import DeliveryTypes from '../src/components/DeliveryTypes';
 import GoodsDetailSheet from '../src/components/GoodsDetailSheet';
 import HomeHeader from '../src/components/HomeHeader';
+import OrdersView from '../src/components/OrdersView';
+import ProfileView from '../src/components/ProfileView';
+import PromoBanner from '../src/components/PromoBanner';
 import TabBar from '../src/components/TabBar';
 import VehicleSelectSheet from '../src/components/VehicleSelectSheet';
 
@@ -17,8 +21,8 @@ type TabId = 'home' | 'orders' | 'profile';
 
 export default function HomeScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams();
   const [activeTab, setActiveTab] = useState<TabId>('home');
+  const { t } = useTranslation();
 
   // Global State
   const {
@@ -28,52 +32,9 @@ export default function HomeScreen() {
     activeAddressId, setActiveAddressId,
     showGoodsSheet, setShowGoodsSheet,
     showVehicleSheet, setShowVehicleSheet,
-    addDrop, addPickup, getActiveLocation,
+    getActiveLocation,
     setGoods
   } = useBookingStore();
-
-  // Handle incoming map search results via params
-  useEffect(() => {
-    const { dropName, dropAddress, pickupName, pickupAddress, id, type } = params;
-
-    if (type === 'drop' && dropName && dropAddress && typeof dropName === 'string') {
-      setDrops(prev => prev.map(d => d.id === id ? { ...d, location: { name: dropName, address: dropAddress as string } } : d));
-      setAddressSheetType('drop');
-      setActiveAddressId(id as string);
-      setTimeout(() => setShowAddressSheet(true), 100);
-      router.setParams({ dropName: undefined, dropAddress: undefined, id: undefined, type: undefined });
-    }
-
-    if (type === 'pickup' && pickupName && pickupAddress && typeof pickupName === 'string') {
-      setPickups(prev => prev.map(p => p.id === id ? { ...p, location: { name: pickupName, address: pickupAddress as string } } : p));
-      setAddressSheetType('pickup');
-      setActiveAddressId(id as string);
-      setTimeout(() => setShowAddressSheet(true), 100);
-      router.setParams({ pickupName: undefined, pickupAddress: undefined, id: undefined, type: undefined });
-    }
-  }, [params.dropName, params.pickupName, params.id, params.type, params, router, setActiveAddressId, setAddressSheetType, setDrops, setPickups, setShowAddressSheet]);
-
-  // Auto-trigger Address Detail Sheet for locations that need info
-  useEffect(() => {
-    if (activeTab !== 'home') return;
-
-    // Check pickups first
-    const pendingPickup = pickups.find(p => p.location && !p.details);
-    if (pendingPickup) {
-      setAddressSheetType('pickup');
-      setActiveAddressId(pendingPickup.id);
-      setTimeout(() => setShowAddressSheet(true), 300);
-      return;
-    }
-
-    // Then drops
-    const pendingDrop = drops.find(d => d.location && !d.details);
-    if (pendingDrop) {
-      setAddressSheetType('drop');
-      setActiveAddressId(pendingDrop.id);
-      setTimeout(() => setShowAddressSheet(true), 300);
-    }
-  }, [pickups, drops, activeTab, setActiveAddressId, setAddressSheetType, setShowAddressSheet]);
 
   const handleAddressConfirm = (data: any) => {
     setShowAddressSheet(false);
@@ -93,45 +54,49 @@ export default function HomeScreen() {
 
   const handleBookVehicle = (vehicle: any) => {
     setShowVehicleSheet(false);
-    Alert.alert('Booking Processed', `Vehicle: ${vehicle.name} at ${vehicle.price}`);
+    const vehicleName = t(vehicle.id === '1' ? 'twoWheeler' : vehicle.id === '2' ? 'scooter' : vehicle.id === '3' ? 'mini3W' : vehicle.id === '4' ? 'eLoader' : vehicle.id === '5' ? 'tataAce' : vehicle.id === '6' ? 'truck10ft' : 'truck14ft');
+    Alert.alert(t('bookingProcessed'), `${t('vehicle')}: ${vehicleName} ${t('at')} ${vehicle.price}`);
   };
 
-  const bothSet = drops.every(d => d.location && d.details) && pickups.every(p => p.location && p.details);
-  const firstDropSet = !!(drops[0].location && drops[0].details);
   const activeLoc = getActiveLocation();
+
+  const renderContent = () => {
+    switch (activeTab) {
+      case 'orders':
+        return <OrdersView />;
+      case 'profile':
+        return <ProfileView />;
+      default:
+        return (
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.scroll}
+          >
+            <View style={styles.mainWrapper}>
+              <HomeHeader />
+              <View style={styles.contentBody}>
+                <DeliveryTypes />
+              </View>
+              <View style={styles.contentSurface}>
+                <PromoBanner />
+                <BusinessServices />
+              </View>
+            </View>
+          </ScrollView>
+        );
+    }
+  };
 
   return (
     <View style={styles.root}>
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
-        <HomeHeader />
+      {renderContent()}
 
-        <View style={styles.contentSurface}>
-          {/* We keep empty locationSection for spacing or future specific home content */}
-          <View style={styles.locationSection} />
+      {/* Navigation TabBar */}
+      <View style={styles.tabBarWrap}>
+        <TabBar active={activeTab} onTabPress={setActiveTab} />
+      </View>
 
-          <AddOnServices />
-        </View>
-      </ScrollView>
-
-      {/* Action Footer */}
-      {(bothSet || (pickups.some(p => p.location) && drops.some(d => d.location))) && !showAddressSheet && (
-        <View style={styles.footer}>
-          {!bothSet ? (
-            <View style={styles.infoBox}>
-              <Ionicons name="information-circle-outline" size={16} color="#6B7280" />
-              <Text style={styles.infoText}>Complete address details to proceed</Text>
-            </View>
-          ) : (
-            <TouchableOpacity style={styles.btn} onPress={() => setShowGoodsSheet(true)}>
-              <Text style={styles.btnText}>Proceed to Goods Selection</Text>
-              <Ionicons name="arrow-forward" size={18} color="#fff" style={{ marginLeft: 8 }} />
-            </TouchableOpacity>
-          )}
-        </View>
-      )}
-
-      {activeTab === 'home' && !bothSet && <TabBar active={activeTab} onTabPress={setActiveTab} />}
-
+      {/* Overlays */}
       <AddressDetailSheet
         visible={showAddressSheet}
         locationType={addressSheetType}
@@ -161,89 +126,36 @@ export default function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.background },
-  scroll: { paddingBottom: 100 },
+  mainWrapper: {
+    backgroundColor: '#fff',
+  },
+  root: {
+    flex: 1,
+    backgroundColor: '#F8F9FA'
+  },
+  scroll: {
+    paddingBottom: 100
+  },
   contentSurface: {
-    backgroundColor: Colors.background,
+    backgroundColor: '#fff',
     borderTopLeftRadius: 35,
     borderTopRightRadius: 35,
-    marginTop: -45,
-    paddingTop: 0,
-    zIndex: 10,
-    minHeight: 500,
+    paddingTop: 10,
+    minHeight: 600,
   },
-  locationSection: {
-    paddingHorizontal: 20,
-    paddingTop: 55,
+  tabBarWrap: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
   },
-  routeTrigger: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#F9FAFB',
-    borderRadius: 16,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: '#F3F4F6',
-  },
-  routeTriggerLeft: {
-    alignItems: 'center',
-    marginRight: 15,
-  },
-  dot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  line: {
-    width: 2,
-    height: 15,
-    backgroundColor: '#E5E7EB',
-    marginVertical: 4,
-  },
-  routeTriggerRight: {
-    flex: 1,
-  },
-  triggerLabel: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: '#111827',
-  },
-  triggerSub: {
-    fontSize: 12,
-    color: '#6B7280',
-    marginTop: 2,
-  },
-  footer: {
-    padding: Spacing.l,
-    backgroundColor: Colors.background,
-    borderTopWidth: 1,
-    borderTopColor: '#F3F4F6'
-  },
-  btn: {
-    backgroundColor: Colors.primary,
-    padding: Spacing.l,
-    borderRadius: 12,
-    alignItems: 'center'
-  },
-  btnText: {
-    color: Colors.background,
-    fontSize: 16,
-    fontWeight: '900'
-  },
-  infoBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#F9FAFB',
-    padding: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#F3F4FB',
-    gap: 8,
-  },
-  infoText: {
-    fontSize: 13,
-    color: '#6B7280',
-    fontWeight: '600',
+  contentBody: {
+    backgroundColor: '#fff',
+    borderTopLeftRadius: 30,
+    borderTopRightRadius: 30,
+    marginTop: -30,
+    paddingTop: 20,
+    zIndex: 5,
   },
 });
+

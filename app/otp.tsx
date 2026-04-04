@@ -1,6 +1,9 @@
-import { router } from 'expo-router';
-import React, { useRef, useState } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
+import React, { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
+    ActivityIndicator,
+    Alert,
     Image,
     KeyboardAvoidingView,
     Platform,
@@ -12,17 +15,35 @@ import {
     View
 } from 'react-native';
 import splashLogo from '../assets/TheamLogo.jpeg';
+import { authApi } from '../src/services/authApi';
+import { useAuthStore } from '../src/store/useAuthStore';
 
 export default function OTPScreen() {
-    const [otp, setOtp] = useState(['', '', '', '']);
+    const { t } = useTranslation();
+    const setAuth = useAuthStore(state => state.setAuth);
+    const params = useLocalSearchParams();
+    const mobile = params.mobile as string;
+    const testOtp = params.testOtp as string;
+
+    const [otp, setOtp] = useState(['', '', '', '', '', '']);
+    const [loading, setLoading] = useState(false);
+    const [resending, setResending] = useState(false);
     const inputs = useRef<Array<TextInput | null>>([]);
+
+    // Auto-fill OTP if testOtp is provided
+    useEffect(() => {
+        if (testOtp && testOtp.length === 6) {
+            const otpArray = testOtp.split('');
+            setOtp(otpArray);
+        }
+    }, [testOtp]);
 
     const handleChange = (text: string, index: number) => {
         const newOtp = [...otp];
         newOtp[index] = text;
         setOtp(newOtp);
 
-        if (text.length !== 0 && index < 3) {
+        if (text.length !== 0 && index < 5) {
             inputs.current[index + 1]?.focus();
         }
     };
@@ -33,9 +54,49 @@ export default function OTPScreen() {
         }
     };
 
-    const handleVerify = () => {
+    const handleVerify = async () => {
         if (otp.every(val => val.length === 1)) {
-            router.replace('/home');
+            setLoading(true);
+            try {
+                const otpString = otp.join('');
+                // const response = await authApi.verifyOtp(mobile, otpString);
+                // console.log('response', response);
+
+                // // For verify-otp, the response is the direct JWT object
+                // if (response && response.accessToken) {
+                //     const { accessToken, refreshToken } = response;
+                //     setAuth(accessToken, refreshToken);
+                //     router.replace('/home');
+                // } else {
+                //     Alert.alert('Error', 'Invalid OTP or session expired');
+                // }
+
+                setAuth('dummy-access-token', 'dummy-refresh-token');
+                router.replace('/home');
+            } catch (error: any) {
+                Alert.alert('Error', error.message || 'Verification failed');
+            } finally {
+                setLoading(false);
+            }
+        }
+    };
+
+    const handleResend = async () => {
+        setResending(true);
+        try {
+            // const response = await authApi.sendOtp(mobile);
+            // if (response.success) {
+            //     Alert.alert('Success', 'OTP resent successfully');
+            //     if (response.data) {
+            //         setOtp(response.data.split(''));
+            //     }
+            // }
+            Alert.alert('Success', 'OTP resent successfully');
+            setOtp(['1', '2', '3', '4', '5', '6']);
+        } catch (error: any) {
+            Alert.alert('Error', error.message || 'Failed to resend OTP');
+        } finally {
+            setResending(false);
         }
     };
 
@@ -50,8 +111,8 @@ export default function OTPScreen() {
                 </View>
 
                 <View style={styles.formContainer}>
-                    <Text style={styles.title}>Verify OTP</Text>
-                    <Text style={styles.subtitle}>Enter the 4-digit OTP sent to your number</Text>
+                    <Text style={styles.title}>{t('verifyOtpTitle')}</Text>
+                    <Text style={styles.subtitle}>{t('otpSubtitle')}</Text>
 
                     <View style={styles.otpRow}>
                         {otp.map((digit, index) => (
@@ -73,13 +134,21 @@ export default function OTPScreen() {
                         style={[styles.verifyBtn, otp.every(v => v !== '') ? styles.btnActive : styles.btnDisabled]}
                         activeOpacity={0.8}
                         onPress={handleVerify}
-                        disabled={!otp.every(v => v !== '')}
+                        disabled={!otp.every(v => v !== '') || loading}
                     >
-                        <Text style={styles.verifyBtnText}>VERIFY</Text>
+                        {loading ? (
+                            <ActivityIndicator color="#fff" />
+                        ) : (
+                            <Text style={styles.verifyBtnText}>{t('verifyBtn')}</Text>
+                        )}
                     </TouchableOpacity>
 
-                    <TouchableOpacity>
-                        <Text style={styles.resendText}>Resend OTP</Text>
+                    <TouchableOpacity onPress={handleResend} disabled={resending}>
+                        {resending ? (
+                            <ActivityIndicator color="#22C55E" size="small" />
+                        ) : (
+                            <Text style={styles.resendText}>{t('resend')}</Text>
+                        )}
                     </TouchableOpacity>
                 </View>
             </ScrollView>
@@ -130,7 +199,7 @@ const styles = StyleSheet.create({
         marginBottom: 30,
     },
     otpInput: {
-        width: 50,
+        width: 45,
         height: 50,
         borderRadius: 12,
         borderWidth: 1,

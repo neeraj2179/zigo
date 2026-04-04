@@ -7,7 +7,7 @@
     "icon": "./assets/icon.png",
     "scheme": "zigo",
     "userInterfaceStyle": "automatic",
-    "newArchEnabled": true,
+    "newArchEnabled": false,
     "ios": {
       "supportsTablet": true
     },
@@ -22,7 +22,10 @@
       "eas": {
         "projectId": "0a1fe8c3-5f53-4f36-8379-4f7d107a768e"
       }
-    }
+    },
+    "plugins": [
+      "expo-build-properties"
+    ]
   },
   "web": {
     "output": "static",
@@ -36,6 +39,14 @@
         "image": "./assets/TheamLogo.jpeg",
         "resizeMode": "contain",
         "backgroundColor": "#047D24"
+      }
+    ],
+    [
+      "expo-build-properties",
+      {
+        "android": {
+          "usesCleartextTraffic": true
+        }
       }
     ]
   ],

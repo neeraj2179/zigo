@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { useTranslation } from 'react-i18next';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -53,6 +54,8 @@ export default function AddressDetailSheet({
         }
     }, [visible]);
 
+    const { t } = useTranslation();
+
     const handleConfirm = useCallback(() => {
         onConfirm({ house, name, mobile, useMyMobile, saveAs });
         setHouse('');
@@ -87,7 +90,7 @@ export default function AddressDetailSheet({
                 {/* Header */}
                 <View style={styles.headerRow}>
                     <Text style={styles.sheetTitle}>
-                        {locationType === 'pickup' ? 'Pickup' : 'Drop'} Address Details
+                        {locationType === 'pickup' ? t('pickupAddressDetails') : t('dropAddressDetails')}
                     </Text>
                     <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
                         <Ionicons name="close" size={22} color="#6B7280" />
@@ -101,29 +104,29 @@ export default function AddressDetailSheet({
                     </View>
                     <View style={styles.locationTextCol}>
                         <Text style={styles.locationName} numberOfLines={1}>
-                            {locationName || 'Selected Location'}
+                            {locationName || t('selectedLocation')}
                         </Text>
                         <Text style={styles.locationAddr} numberOfLines={2}>
-                            {locationAddress || 'Address details will appear here'}
+                            {locationAddress || t('addressWillAppear')}
                         </Text>
                     </View>
                 </View>
 
                 <View style={styles.formSection}>
-                    <Text style={styles.inputLabel}>ADDRESS DETAILS</Text>
+                    <Text style={styles.inputLabel}>{t('addressDetailsLabel')}</Text>
                     <TextInput
                         style={styles.input}
-                        placeholder="Flat / House No. / Floor / Building"
+                        placeholder={t('flatHouseNo')}
                         placeholderTextColor="#9CA3AF"
                         value={house}
                         onChangeText={setHouse}
                     />
 
-                    <Text style={styles.inputLabel}>CONTACT PERSON</Text>
+                    <Text style={styles.inputLabel}>{t('contactPerson')}</Text>
                     <View style={styles.inputWrapper}>
                         <TextInput
                             style={styles.input}
-                            placeholder={locationType === 'pickup' ? "Sender's Name" : "Receiver's Name"}
+                            placeholder={locationType === 'pickup' ? t('senderName') : t('receiverName')}
                             placeholderTextColor="#9CA3AF"
                             value={name}
                             onChangeText={setName}
@@ -133,7 +136,7 @@ export default function AddressDetailSheet({
                     <View style={styles.inputWrapper}>
                         <TextInput
                             style={styles.input}
-                            placeholder={locationType === 'pickup' ? "Sender's Mobile" : "Receiver's Mobile"}
+                            placeholder={locationType === 'pickup' ? t('senderMobile') : t('receiverMobile')}
                             placeholderTextColor="#9CA3AF"
                             keyboardType="phone-pad"
                             value={mobile}
@@ -150,16 +153,16 @@ export default function AddressDetailSheet({
                             size={22}
                             color={useMyMobile ? GREEN : "#D1D5DB"}
                         />
-                        <Text style={styles.checkboxText}>Auto-fill with my number</Text>
+                        <Text style={styles.checkboxText}>{t('autoFillMyNumber')}</Text>
                     </TouchableOpacity>
                 </View>
 
-                <Text style={styles.saveAsLabel}>Save as (optional)</Text>
+                <Text style={styles.saveAsLabel}>{t('saveAsOptional')}</Text>
                 <View style={styles.saveAsRow}>
                     {[
-                        { label: 'Home', icon: 'home-outline', activeIcon: 'home' },
-                        { label: 'Shop', icon: 'business-outline', activeIcon: 'business' },
-                        { label: 'Other', icon: 'bookmark-outline', activeIcon: 'bookmark' }
+                        { label: 'Home', icon: 'home-outline', activeIcon: 'home', key: 'homeLabel' },
+                        { label: 'Shop', icon: 'business-outline', activeIcon: 'business', key: 'shopLabel' },
+                        { label: 'Other', icon: 'bookmark-outline', activeIcon: 'bookmark', key: 'otherLabel' }
                     ].map((item) => (
                         <TouchableOpacity
                             key={item.label}
@@ -172,14 +175,14 @@ export default function AddressDetailSheet({
                                 color={saveAs === item.label ? GREEN : "#6B7280"}
                             />
                             <Text style={[styles.saveAsText, saveAs === item.label && styles.saveAsActiveText]}>
-                                {item.label}
+                                {t(item.key)}
                             </Text>
                         </TouchableOpacity>
                     ))}
                 </View>
 
                 <TouchableOpacity style={styles.confirmBtn} onPress={handleConfirm}>
-                    <Text style={styles.confirmText}>Confirm Address</Text>
+                    <Text style={styles.confirmText}>{t('confirmAddress')}</Text>
                     <Ionicons name="checkmark-circle" size={20} color="#fff" style={{ marginLeft: 8 }} />
                 </TouchableOpacity>
             </BottomSheetScrollView>

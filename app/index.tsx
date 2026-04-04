@@ -5,8 +5,47 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Dimensions, StyleSheet, View } from 'react-native';
 import splashLogo from '../assets/homeLogo.png';
 import { useBookingStore } from '../src/store/useBookingStore';
+import { useLanguageStore } from '../src/store/useLanguageStore';
+import { useAuthStore } from '../src/store/useAuthStore';
 
 const { width } = Dimensions.get('window');
+
+const MIN_SPLASH_MS = 2000;
+
+/** Resolves once zustand-persist has finished loading from AsyncStorage */
+function waitForRehydration(): Promise<void> {
+  return new Promise((resolve) => {
+    if (useLanguageStore.persist.hasHydrated() && useAuthStore.persist.hasHydrated()) {
+      resolve();
+      return;
+    }
+
+    let langHydrated = useLanguageStore.persist.hasHydrated();
+    let authHydrated = useAuthStore.persist.hasHydrated();
+
+    const check = () => {
+      if (langHydrated && authHydrated) {
+        resolve();
+      }
+    };
+
+    if (!langHydrated) {
+      const unsub = useLanguageStore.persist.onFinishHydration(() => {
+        unsub();
+        langHydrated = true;
+        check();
+      });
+    }
+
+    if (!authHydrated) {
+      const unsubAuth = useAuthStore.persist.onFinishHydration(() => {
+        unsubAuth();
+        authHydrated = true;
+        check();
+      });
+    }
+  });
+}
 
 export default function Splash() {
   const [loading, setLoading] = useState(true);
@@ -16,8 +55,10 @@ export default function Splash() {
   const logoScale = useRef(new Animated.Value(0.8)).current;
 
   const setPickups = useBookingStore(state => state.setPickups);
+  const initializeLanguage = useLanguageStore(state => state.initializeLanguage);
 
   useEffect(() => {
+    initializeLanguage();
     // Start splash animation
     Animated.parallel([
       Animated.timing(logoOpacity, {
@@ -34,28 +75,41 @@ export default function Splash() {
 
     async function checkAndRequestPermission() {
       try {
-        const { status: currentStatus } = await Location.getForegroundPermissionsAsync();
+        // Run minimum splash delay and rehydration wait simultaneously
+        const [permResult] = await Promise.all([
+          Location.getForegroundPermissionsAsync(),
+          waitForRehydration(),
+          new Promise<void>(r => setTimeout(r, MIN_SPLASH_MS)),
+        ]);
 
-        if (currentStatus === 'granted') {
-          await fetchAndSetDefaultLocation();
-          setTimeout(() => router.replace('/login'), 1000);
-        } else {
-          // Trigger system prompt directly
-          const { status: newStatus } = await Location.requestForegroundPermissionsAsync();
-          if (newStatus === 'granted') {
-            await fetchAndSetDefaultLocation();
-          }
-          // Navigate regardless of choice (if denied, user will handle manually in login/home)
-          router.replace('/login');
+        // Store is guaranteed to be rehydrated by now
+        const { isLanguageSelected } = useLanguageStore.getState();
+        const { isAuthenticated } = useAuthStore.getState();
+
+        let nextPath = '/select-language';
+        if (isLanguageSelected) {
+            nextPath = isAuthenticated ? '/home' : '/login';
         }
+
+        // Navigate immediately — don't block on location fetch
+        if (permResult.status !== 'granted') {
+          // Request permission without waiting for GPS result
+          Location.requestForegroundPermissionsAsync().then(({ status }) => {
+            if (status === 'granted') fetchAndSetDefaultLocation();
+          });
+        } else {
+          // Already granted — fetch in background
+          fetchAndSetDefaultLocation();
+        }
+
+        router.replace(nextPath);
       } catch (e) {
         console.warn('Error in permission flow:', e);
-        router.replace('/login');
+        router.replace('/select-language');
       }
     }
 
-    const timer = setTimeout(checkAndRequestPermission, 0);
-    return () => clearTimeout(timer);
+    checkAndRequestPermission();
   }, []);
 
   const fetchAndSetDefaultLocation = async () => {
@@ -74,6 +128,8 @@ export default function Splash() {
         setPickups([{
           id: 'p1',
           location: {
+            lat: location.coords.latitude,
+            lng: location.coords.longitude,
             name: formattedName || 'Current Location',
             address: formattedAddress || 'Fetching address...',
           },

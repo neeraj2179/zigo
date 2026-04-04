@@ -1,31 +1,35 @@
 import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Colors } from '../constants/Colors';
 
 type TabId = 'home' | 'orders' | 'profile';
-
-const TABS: {
-    id: TabId;
-    label: string;
-    icon: keyof typeof Ionicons.glyphMap;
-    iconActive: keyof typeof Ionicons.glyphMap;
-}[] = [
-        { id: 'home', label: 'Home', icon: 'home-outline', iconActive: 'home' },
-        { id: 'orders', label: 'Orders', icon: 'reader-outline', iconActive: 'reader' },
-        { id: 'profile', label: 'Profile', icon: 'person-outline', iconActive: 'person' },
-    ];
 
 interface TabBarProps {
     active?: TabId;
     onTabPress?: (id: TabId) => void;
 }
 
-const GREEN = '#22C55E';
+const GREEN = Colors.primary;
 
 export default function TabBar({ active = 'home', onTabPress }: TabBarProps) {
+    const { t } = useTranslation();
+
+    const tabs: {
+        id: TabId;
+        label: string;
+        icon: keyof typeof Ionicons.glyphMap;
+        activeIcon: keyof typeof Ionicons.glyphMap;
+    }[] = [
+            { id: 'home', label: t('home'), icon: 'home-outline', activeIcon: 'home' },
+            { id: 'orders', label: t('orders'), icon: 'receipt-outline', activeIcon: 'receipt' },
+            { id: 'profile', label: t('profile'), icon: 'person-outline', activeIcon: 'person' },
+        ];
+
     return (
         <View style={styles.container}>
-            {TABS.map((tab) => {
+            {tabs.map((tab) => {
                 const isActive = active === tab.id;
                 return (
                     <TouchableOpacity
@@ -38,7 +42,7 @@ export default function TabBar({ active = 'home', onTabPress }: TabBarProps) {
                         <View style={[styles.dot, isActive && styles.dotVisible]} />
 
                         <Ionicons
-                            name={isActive ? tab.iconActive : tab.icon}
+                            name={isActive ? tab.activeIcon : tab.icon}
                             size={24}
                             color={isActive ? GREEN : '#9CA3AF'}
                         />

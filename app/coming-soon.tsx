@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
 import AddOnServices from '../src/components/AddOnsBlock';
@@ -10,6 +11,7 @@ import LocationCard from '../src/features/booking/components/LocationCard';
 
 export default function ComingSoonScreen() {
     const router = useRouter();
+    const { t } = useTranslation();
 
     const handleExit = () => {
         if (router.canGoBack()) {
@@ -21,10 +23,10 @@ export default function ComingSoonScreen() {
 
     // Dummy data for visual representation
     const dummyDrops = [
-        { id: '1', location: { name: 'Select Drop Location', address: 'Where are you sending to?' }, details: null }
+        { id: '1', location: { name: t('pickupPoint'), address: t('tapToSetPickup') }, details: null }
     ];
     const dummyPickups = [
-        { id: '2', location: { name: 'Select Pickup Location', address: 'Where should we pick up?' }, details: null }
+        { id: '2', location: { name: t('dropPoint'), address: t('tapToSetDrop') }, details: null }
     ];
 
     return (
@@ -48,7 +50,7 @@ export default function ComingSoonScreen() {
 
                         <View style={styles.addStopBtn}>
                             <Ionicons name="add" size={16} color={Colors.primary} />
-                            <Text style={styles.addStopText}>Add another drop</Text>
+                            <Text style={styles.addStopText}>{t('addAnotherDrop')}</Text>
                         </View>
 
                         <View style={{ marginTop: Spacing.l }}>
@@ -65,7 +67,7 @@ export default function ComingSoonScreen() {
 
                             <View style={styles.addStopBtn}>
                                 <Ionicons name="add" size={16} color={Colors.primary} />
-                                <Text style={styles.addStopText}>Add another pickup</Text>
+                                <Text style={styles.addStopText}>{t('addAnotherPickup')}</Text>
                             </View>
                         </View>
                     </View>
@@ -82,9 +84,9 @@ export default function ComingSoonScreen() {
                             <Ionicons name="location-outline" size={40} color={Colors.primary} />
                         </View>
 
-                        <Text style={styles.title}>Coming Soon!</Text>
+                        <Text style={styles.title}>{t('comingSoon')}</Text>
                         <Text style={styles.subtitle}>
-                            Currently, Zigo service is not available in your area. We're working hard to launch in your city!
+                            {t('notAvailableArea')}
                         </Text>
 
                         <TouchableOpacity
@@ -92,7 +94,7 @@ export default function ComingSoonScreen() {
                             activeOpacity={0.8}
                             onPress={handleExit}
                         >
-                            <Text style={styles.exitBtnText}>Exit</Text>
+                            <Text style={styles.exitBtnText}>{t('exit')}</Text>
                         </TouchableOpacity>
                     </View>
                 </View>
@@ -197,4 +199,3 @@ const styles = StyleSheet.create({
         fontWeight: '900',
     },
 });
-

@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
     ActivityIndicator,
     FlatList,
@@ -27,11 +28,9 @@ const RECENT_LOCATIONS = [
 export default function LocationSearchScreen() {
     const router = useRouter();
     const insets = useSafeAreaInsets();
-    const params = useLocalSearchParams<{ type?: string; id?: string }>();
-    const locationType = (params.type as 'pickup' | 'drop') || 'drop';
-    const locationId = params.id;
-
-    const { setPickups, setDrops, pickups, drops } = useBookingStore();
+    const { setPickups, setDrops, pickups, drops, addressSheetType, activeAddressId } = useBookingStore();
+    const locationType = addressSheetType;
+    const locationId = activeAddressId;
 
     const [search, setSearch] = useState('');
     const [results, setResults] = useState<OlaPlacePrediction[]>([]);
@@ -85,7 +84,7 @@ export default function LocationSearchScreen() {
             ));
         }
 
-        router.back();
+        router.replace('/address-details');
     }, [locationType, locationId, pickups, drops]);
 
     // ── Select from recent (static fallback) ─────────────────────────────────
@@ -100,7 +99,7 @@ export default function LocationSearchScreen() {
                 d.id === locationId ? { ...d, location } : d
             ));
         }
-        router.back();
+        router.replace('/address-details');
     }, [locationType, locationId, pickups, drops]);
 
     // ─── Render helpers ───────────────────────────────────────────────────────
@@ -136,9 +135,11 @@ export default function LocationSearchScreen() {
         </TouchableOpacity>
     );
 
+    const { t } = useTranslation();
+
     const showingLive = search.trim().length > 0;
     const listData = showingLive ? results : RECENT_LOCATIONS as any[];
-    const listHeader = showingLive ? 'SEARCH RESULTS' : 'RECENT LOCATIONS';
+    const listHeader = showingLive ? t('searchResults') : t('recentLocations');
 
     return (
         <View style={styles.container}>
@@ -153,7 +154,7 @@ export default function LocationSearchScreen() {
                         <View style={[styles.inputDot, { backgroundColor: accentColor }]} />
                         <TextInput
                             style={styles.input}
-                            placeholder={isPickup ? 'Search pickup location…' : 'Search drop location…'}
+                            placeholder={isPickup ? t('searchPlaceholderPickup') : t('searchPlaceholderDrop')}
                             placeholderTextColor="#9CA3AF"
                             value={search}
                             onChangeText={setSearch}
@@ -174,18 +175,18 @@ export default function LocationSearchScreen() {
 
                 {/* Quick actions */}
                 <View style={styles.quickActions}>
-                    <TouchableOpacity style={styles.actionBtn}>
+                    <TouchableOpacity style={styles.actionBtn} onPress={() => router.replace({ pathname: '/select-on-map', params: { returnTo: 'address-details' } })}>
                         <View style={styles.actionIconBg}>
                             <Ionicons name="map-outline" size={16} color="#22C55E" />
                         </View>
-                        <Text style={styles.actionText}>Select on map</Text>
+                        <Text style={styles.actionText}>{t('selectOnMap')}</Text>
                     </TouchableOpacity>
                     <View style={styles.vDivider} />
                     <TouchableOpacity style={styles.actionBtn} onPress={() => router.push('/saved-addresses')}>
                         <View style={styles.actionIconBg}>
                             <Ionicons name="bookmark-outline" size={16} color="#22C55E" />
                         </View>
-                        <Text style={styles.actionText}>Saved Addresses</Text>
+                        <Text style={styles.actionText}>{t('savedAddresses')}</Text>
                     </TouchableOpacity>
                 </View>
             </View>
@@ -193,8 +194,8 @@ export default function LocationSearchScreen() {
             {/* ── Results / Recents ── */}
             <FlatList
                 data={listData}
-                keyExtractor={(item) => (showingLive ? (item as OlaPlacePrediction).place_id : (item as any).id)}
-                renderItem={showingLive ? renderPrediction : renderRecent}
+                keyExtractor={(item: any) => (showingLive ? item.place_id : item.id)}
+                renderItem={showingLive ? (renderPrediction as any) : (renderRecent as any)}
                 contentContainerStyle={styles.listContent}
                 showsVerticalScrollIndicator={false}
                 keyboardShouldPersistTaps="handled"
@@ -203,7 +204,7 @@ export default function LocationSearchScreen() {
                         <Text style={styles.listHeaderText}>{listHeader}</Text>
                         {showingLive && (
                             <Text style={styles.poweredText}>
-                                <Ionicons name="map" size={10} color="#9CA3AF" /> Powered by Ola Maps
+                                <Ionicons name="map" size={10} color="#9CA3AF" /> {t('poweredByOla')}
                             </Text>
                         )}
                     </View>
@@ -213,7 +214,7 @@ export default function LocationSearchScreen() {
                         <View style={styles.emptyContainer}>
                             <Ionicons name="search-outline" size={40} color="#D1D5DB" />
                             <Text style={styles.emptyText}>
-                                {showingLive ? 'No results found' : 'No recent locations'}
+                                {showingLive ? t('noResults') : t('noRecent')}
                             </Text>
                         </View>
                     ) : null

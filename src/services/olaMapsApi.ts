@@ -1,8 +1,3 @@
-/**
- * Ola Maps (Krutrim) REST API Service
- * Docs: https://maps.olakrutrim.com/docs
- * Base: https://api.olamaps.io
- */
 
 import { OLA_MAPS_API_KEY, OLA_MAPS_BASE_URL } from '../constants/mapConfig';
 

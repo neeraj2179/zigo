@@ -1,6 +1,9 @@
 import { router } from 'expo-router';
 import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
+    ActivityIndicator,
+    Alert,
     Dimensions,
     Image,
     KeyboardAvoidingView,
@@ -13,15 +16,46 @@ import {
     View
 } from 'react-native';
 import splashLogo from '../assets/TheamLogo.jpeg';
+import { authApi } from '../src/services/authApi';
 
 const { width } = Dimensions.get('window');
 
 export default function LoginScreen() {
+    const { t } = useTranslation();
     const [phone, setPhone] = useState('');
+    const [loading, setLoading] = useState(false);
 
-    const handleContinue = () => {
+    const handleContinue = async () => {
         if (phone.length === 10) {
-            router.push('/otp');
+            setLoading(true);
+            try {
+                // const response = await authApi.sendOtp(phone);
+                // console.log('response', response);
+
+                // if (response.success) {
+                //     router.push({
+                //         pathname: '/otp',
+                //         params: {
+                //             mobile: phone,
+                //             testOtp: response.data
+                //         }
+                //     });
+                // } else {
+                //     Alert.alert('Error', response.message || 'Failed to send OTP');
+                // }
+
+                router.push({
+                    pathname: '/otp',
+                    params: {
+                        mobile: phone,
+                        testOtp: '123456'
+                    }
+                });
+            } catch (error: any) {
+                Alert.alert('Error', error.message || 'Something went wrong');
+            } finally {
+                setLoading(false);
+            }
         }
     };
 
@@ -46,7 +80,7 @@ export default function LoginScreen() {
                         </View>
                         <TextInput
                             style={styles.input}
-                            placeholder="Enter mobile number"
+                            placeholder={t('enterMobile')}
                             placeholderTextColor="#9CA3AF"
                             keyboardType="phone-pad"
                             maxLength={10}
@@ -59,13 +93,17 @@ export default function LoginScreen() {
                         style={[styles.continueBtn, phone.length === 10 ? styles.btnActive : styles.btnDisabled]}
                         activeOpacity={0.8}
                         onPress={handleContinue}
-                        disabled={phone.length !== 10}
+                        disabled={phone.length !== 10 || loading}
                     >
-                        <Text style={styles.continueBtnText}>CONTINUE</Text>
+                        {loading ? (
+                            <ActivityIndicator color="#fff" />
+                        ) : (
+                            <Text style={styles.continueBtnText}>{t('continue')}</Text>
+                        )}
                     </TouchableOpacity>
 
                     <Text style={styles.disclaimer}>
-                        By continuing, you agree to our <Text style={styles.linkText}>Terms & Privacy Policy</Text>
+                        {t('byContinuing')} <Text style={styles.linkText}>{t('terms')}</Text>
                     </Text>
                 </View>
             </ScrollView>

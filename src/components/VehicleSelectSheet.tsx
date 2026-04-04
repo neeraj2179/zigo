@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { useTranslation } from 'react-i18next';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -30,6 +31,8 @@ export default function VehicleSelectSheet({ visible, onBook, onClose }: Props) 
     const bottomSheetRef = useRef<BottomSheet>(null);
     const snapPoints = useMemo(() => ['90%'], []);
     const [selectedId, setSelectedId] = useState('1');
+
+    const { t } = useTranslation();
 
     useEffect(() => {
         if (visible) {
@@ -63,7 +66,7 @@ export default function VehicleSelectSheet({ visible, onBook, onClose }: Props) 
             >
                 {/* Header */}
                 <View style={styles.headerRow}>
-                    <Text style={styles.sheetTitle}>Choose Vehicle</Text>
+                    <Text style={styles.sheetTitle}>{t('chooseVehicle')}</Text>
                     <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
                         <Ionicons name="close" size={22} color="#6B7280" />
                     </TouchableOpacity>
@@ -73,7 +76,7 @@ export default function VehicleSelectSheet({ visible, onBook, onClose }: Props) 
                 <View style={styles.heroCard}>
                     <View style={styles.recommendedBadge}>
                         <Ionicons name="star" size={10} color="#fff" />
-                        <Text style={styles.recommendedText}>RECOMMENDED</Text>
+                        <Text style={styles.recommendedText}>{t('recommended')}</Text>
                     </View>
 
                     <View style={styles.heroBody}>
@@ -81,7 +84,7 @@ export default function VehicleSelectSheet({ visible, onBook, onClose }: Props) 
                             <Ionicons name={selectedVehicle.icon} size={50} color="#111827" />
                         </View>
                         <View style={styles.heroInfo}>
-                            <Text style={styles.heroName}>{selectedVehicle.name}</Text>
+                            <Text style={styles.heroName}>{t(selectedVehicle.id === '1' ? 'twoWheeler' : selectedVehicle.id === '2' ? 'scooter' : selectedVehicle.id === '3' ? 'mini3W' : selectedVehicle.id === '4' ? 'eLoader' : selectedVehicle.id === '5' ? 'tataAce' : selectedVehicle.id === '6' ? 'truck10ft' : 'truck14ft')}</Text>
                             <Text style={styles.heroSub}>
                                 {selectedVehicle.weight} • {selectedVehicle.time}
                             </Text>
@@ -94,13 +97,13 @@ export default function VehicleSelectSheet({ visible, onBook, onClose }: Props) 
                         </View>
                         <View style={styles.heroPriceCol}>
                             <Text style={styles.heroPrice}>{selectedVehicle.price}</Text>
-                            <Text style={styles.heroCash}>Cash/UPI</Text>
+                            <Text style={styles.heroCash}>{t('cashUpi')}</Text>
                         </View>
                     </View>
                 </View>
 
                 {/* Other Vehicles */}
-                <Text style={styles.otherLabel}>OTHER VEHICLES</Text>
+                <Text style={styles.otherLabel}>{t('otherVehicles')}</Text>
                 {VEHICLES.filter(v => v.id !== selectedId).map((item) => (
                     <TouchableOpacity
                         key={item.id}
@@ -112,7 +115,7 @@ export default function VehicleSelectSheet({ visible, onBook, onClose }: Props) 
                         </View>
                         <View style={styles.vehicleInfo}>
                             <View style={styles.nameRow}>
-                                <Text style={styles.vehicleName}>{item.name}</Text>
+                                <Text style={styles.vehicleName}>{t(item.id === '1' ? 'twoWheeler' : item.id === '2' ? 'scooter' : item.id === '3' ? 'mini3W' : item.id === '4' ? 'eLoader' : item.id === '5' ? 'tataAce' : item.id === '6' ? 'truck10ft' : 'truck14ft')}</Text>
                                 {item.isNew && (
                                     <View style={styles.newBadge}>
                                         <Text style={styles.newBadgeText}>NEW</Text>
@@ -134,7 +137,7 @@ export default function VehicleSelectSheet({ visible, onBook, onClose }: Props) 
                     style={styles.bookBtn}
                     onPress={() => onBook(selectedVehicle)}
                 >
-                    <Text style={styles.bookText}>Book {selectedVehicle.name}</Text>
+                    <Text style={styles.bookText}>{t('bookVehicle', { name: t(selectedVehicle.id === '1' ? 'twoWheeler' : selectedVehicle.id === '2' ? 'scooter' : selectedVehicle.id === '3' ? 'mini3W' : selectedVehicle.id === '4' ? 'eLoader' : selectedVehicle.id === '5' ? 'tataAce' : selectedVehicle.id === '6' ? 'truck10ft' : 'truck14ft') })}</Text>
                     <Ionicons name="arrow-forward" size={20} color="#fff" style={{ marginLeft: 8 }} />
                 </TouchableOpacity>
             </View>

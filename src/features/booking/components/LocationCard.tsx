@@ -13,7 +13,7 @@ interface LocationCardProps {
 }
 
 export default function LocationCard({ entry, index, type, onPress, showBottomConnector }: LocationCardProps) {
-    const isSet = !!(entry.location && entry.details);
+    const isSet = !!entry.location;
     const color = type === 'pickup' ? Colors.primary : Colors.danger;
     const placeHolder = `Enter ${type} location ${index + 1}`;
 

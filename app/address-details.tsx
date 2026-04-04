@@ -1,9 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
     ActivityIndicator,
-    Image,
     KeyboardAvoidingView,
     Platform,
     ScrollView,
@@ -14,7 +14,8 @@ import {
     View,
 } from 'react-native';
 
-import { getStaticMapUrl, reverseGeocode } from '../src/services/olaMapsApi';
+import InteractiveMap from '../src/components/InteractiveMap';
+import { reverseGeocode } from '../src/services/olaMapsApi';
 import { useBookingStore } from '../src/store/useBookingStore';
 
 // Default Delhi coords used when no location is selected yet
@@ -23,7 +24,9 @@ const DEFAULT_LNG = 77.2090;
 
 export default function AddressDetailsScreen() {
     const router = useRouter();
-    const { pickups, drops, activeAddressId, addressSheetType } = useBookingStore();
+    const params = useLocalSearchParams();
+    const { t } = useTranslation();
+    const { pickups, drops, activeAddressId, addressSheetType, setPickups, setDrops } = useBookingStore();
 
     const [house, setHouse] = useState('');
     const [name, setName] = useState('');
@@ -39,65 +42,79 @@ export default function AddressDetailsScreen() {
             ? pickups.find(p => p.id === activeAddressId)
             : drops.find(d => d.id === activeAddressId);
 
-    const lat = activeEntry?.location?.lat ?? DEFAULT_LAT;
-    const lng = activeEntry?.location?.lng ?? DEFAULT_LNG;
+    const [currentLat, setCurrentLat] = useState(activeEntry?.location?.lat ?? DEFAULT_LAT);
+    const [currentLng, setCurrentLng] = useState(activeEntry?.location?.lng ?? DEFAULT_LNG);
     const hasLocation = !!activeEntry?.location;
 
-    // ── Ola Maps Static Tile URL ───────────────────────────────────────────────
-    const mapUrl = getStaticMapUrl(lat, lng, 16, 600, 400);
-
-    // ── Reverse geocode to get readable address if not already stored ─────────
+    // ── Reverse geocode to get readable address ───────────────────────────────
     useEffect(() => {
-        if (activeEntry?.location) {
-            // Already have a name/address from autocomplete selection
-            setResolvedAddress({
-                name: activeEntry.location.name,
-                address: activeEntry.location.address,
-            });
-            return;
-        }
-
-        if (!hasLocation) return;
-
-        (async () => {
+        const resolve = async () => {
             setResolving(true);
-            const result = await reverseGeocode(lat, lng);
-            setResolvedAddress(result);
-            setResolving(false);
-        })();
-    }, [lat, lng]);
+            try {
+                const result = await reverseGeocode(currentLat, currentLng);
+                if (result) {
+                    setResolvedAddress(result);
+                }
+            } catch (err) {
+                console.error('[AddressDetails] geocode error:', err);
+            } finally {
+                setResolving(false);
+            }
+        };
 
-    const displayName = resolvedAddress?.name || activeEntry?.location?.name || 'Set your location';
-    const displayAddress = resolvedAddress?.address || activeEntry?.location?.address || 'Tap a location on the map to continue';
+        resolve();
+    }, [currentLat, currentLng]);
+
+    const displayName = resolvedAddress?.name || activeEntry?.location?.name || t('setYourLocation');
+    const displayAddress = resolvedAddress?.address || activeEntry?.location?.address || t('tapOnMapToContinue');
+
+    const handleConfirm = () => {
+        const details = { house, name, mobile, saveAs };
+        const location = {
+            lat: currentLat,
+            lng: currentLng,
+            name: resolvedAddress?.name || activeEntry?.location?.name || house || t('setYourLocation'),
+            address: resolvedAddress?.address || activeEntry?.location?.address || house || '',
+        };
+
+        if (addressSheetType === 'pickup') {
+            setPickups(prev =>
+                prev.map(p => p.id === activeAddressId ? { ...p, location, details } : p)
+            );
+        } else {
+            setDrops(prev =>
+                prev.map(d => d.id === activeAddressId ? { ...d, location, details } : d)
+            );
+        }
+        router.back();
+    };
+
 
     return (
         <View style={styles.container}>
-            {/* ── Map (Ola Maps Static Tile) ── */}
+            {/* ── Map (Interactive Ola Map) ── */}
             <View style={styles.mapContainer}>
-                <Image
-                    source={{ uri: mapUrl }}
-                    style={styles.mapImage}
-                    resizeMode="cover"
+                <InteractiveMap 
+                    lat={currentLat} 
+                    lng={currentLng} 
+                    onLocationChange={(lat, lng) => {
+                        setCurrentLat(lat);
+                        setCurrentLng(lng);
+                    }}
                 />
-
-                {/* Overlay gradient for readability */}
-                <View style={styles.mapOverlay} />
 
                 {/* Back button */}
                 <TouchableOpacity onPress={() => router.back()} style={styles.backBtnCircle}>
                     <Ionicons name="chevron-back" size={22} color="#111" />
                 </TouchableOpacity>
 
-                {/* Center pin */}
-                <View style={styles.centerMarker}>
-                    <View style={styles.markerBubble}>
-                        <Text style={styles.markerBubbleText}>
-                            {hasLocation ? 'Goods picked up here' : 'No location set'}
-                        </Text>
-                    </View>
-                    <Ionicons name="location" size={42} color="#22C55E" />
-                    <View style={styles.markerShadow} />
-                </View>
+                {/* Full screen button */}
+                <TouchableOpacity 
+                    onPress={() => router.push({ pathname: '/select-on-map', params: { returnTo: 'back' } })} 
+                    style={styles.expandBtn}
+                >
+                    <Ionicons name="expand" size={20} color="#111" />
+                </TouchableOpacity>
 
                 {/* Ola Maps attribution */}
                 <View style={styles.attribution}>
@@ -125,14 +142,14 @@ export default function AddressDetailsScreen() {
                             )}
                         </View>
                         <TouchableOpacity style={styles.changeBtn} onPress={() => router.back()}>
-                            <Text style={styles.changeText}>Change</Text>
+                            <Text style={styles.changeText}>{t('change')}</Text>
                         </TouchableOpacity>
                     </View>
 
                     {/* House / apt */}
                     <TextInput
                         style={styles.input}
-                        placeholder="House / Apartment / Shop (optional)"
+                        placeholder={t('housePlaceholder')}
                         placeholderTextColor="#9CA3AF"
                         value={house}
                         onChangeText={setHouse}
@@ -142,7 +159,7 @@ export default function AddressDetailsScreen() {
                     <View style={styles.inputWrapper}>
                         <TextInput
                             style={styles.inputField}
-                            placeholder="Sender's Name"
+                            placeholder={addressSheetType === 'pickup' ? t('senderName') : t('receiverName')}
                             placeholderTextColor="#9CA3AF"
                             value={name}
                             onChangeText={setName}
@@ -154,7 +171,7 @@ export default function AddressDetailsScreen() {
                     <View style={styles.inputWrapper}>
                         <TextInput
                             style={styles.inputField}
-                            placeholder="Sender's Mobile number"
+                            placeholder={addressSheetType === 'pickup' ? t('senderMobile') : t('receiverMobile')}
                             placeholderTextColor="#9CA3AF"
                             keyboardType="phone-pad"
                             value={mobile}
@@ -170,16 +187,16 @@ export default function AddressDetailsScreen() {
                             size={20}
                             color={useMyMobile ? '#22C55E' : '#D1D5DB'}
                         />
-                        <Text style={styles.checkboxText}>Use my mobile number</Text>
+                        <Text style={styles.checkboxText}>{t('useMyMobile')}</Text>
                     </TouchableOpacity>
 
                     {/* Save as */}
-                    <Text style={styles.saveAsLabel}>Save as (optional)</Text>
+                    <Text style={styles.saveAsLabel}>{t('saveAsOptional')}</Text>
                     <View style={styles.saveAsRow}>
                         {[
-                            { label: 'Home', icon: 'home-outline', activeIcon: 'home' },
-                            { label: 'Shop', icon: 'business-outline', activeIcon: 'business' },
-                            { label: 'Other', icon: 'bookmark-outline', activeIcon: 'bookmark' },
+                            { label: 'Home', icon: 'home-outline', activeIcon: 'home', key: 'homeLabel' },
+                            { label: 'Shop', icon: 'business-outline', activeIcon: 'business', key: 'shopLabel' },
+                            { label: 'Other', icon: 'bookmark-outline', activeIcon: 'bookmark', key: 'otherLabel' },
                         ].map((item) => (
                             <TouchableOpacity
                                 key={item.label}
@@ -192,7 +209,7 @@ export default function AddressDetailsScreen() {
                                     color={saveAs === item.label ? '#22C55E' : '#6B7280'}
                                 />
                                 <Text style={[styles.saveAsText, saveAs === item.label && styles.saveAsActiveText]}>
-                                    {item.label}
+                                    {t(item.key)}
                                 </Text>
                             </TouchableOpacity>
                         ))}
@@ -201,9 +218,9 @@ export default function AddressDetailsScreen() {
                     {/* CTA */}
                     <TouchableOpacity
                         style={styles.confirmBtn}
-                        onPress={() => router.push('/select-vehicle')}
+                        onPress={handleConfirm}
                     >
-                        <Text style={styles.confirmText}>Confirm & Proceed</Text>
+                        <Text style={styles.confirmText}>{t('confirmAndProceed')}</Text>
                         <Ionicons name="arrow-forward" size={18} color="#fff" />
                     </TouchableOpacity>
                 </ScrollView>
@@ -214,183 +231,156 @@ export default function AddressDetailsScreen() {
 
 const styles = StyleSheet.create({
     container: { flex: 1, backgroundColor: '#fff' },
-
-    // ── Map ──
-    mapContainer: {
-        height: 250,
-        position: 'relative',
-        backgroundColor: '#E5E7EB',
-    },
-    mapImage: {
-        ...StyleSheet.absoluteFillObject,
-    },
-    mapOverlay: {
-        ...StyleSheet.absoluteFillObject,
-        backgroundColor: 'rgba(0,0,0,0.05)',
-    },
+    mapContainer: { width: '100%', height: '42%', position: 'relative' },
+    mapImage: { width: '100%', height: '100%' },
     backBtnCircle: {
         position: 'absolute',
         top: 50,
-        left: 16,
-        width: 42,
-        height: 42,
-        borderRadius: 21,
+        left: 20,
+        width: 44,
+        height: 44,
+        borderRadius: 22,
         backgroundColor: '#fff',
-        alignItems: 'center',
         justifyContent: 'center',
-        elevation: 8,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.15,
-        shadowRadius: 8,
-    },
-    centerMarker: {
-        position: 'absolute',
-        top: '30%',
-        left: '50%',
-        marginLeft: -20,
         alignItems: 'center',
-    },
-    markerBubble: {
-        backgroundColor: '#111',
-        paddingHorizontal: 10,
-        paddingVertical: 5,
-        borderRadius: 6,
-        marginBottom: 4,
-    },
-    markerBubbleText: {
-        color: '#fff',
-        fontSize: 10,
-        fontWeight: '600',
-    },
-    markerShadow: {
-        width: 12,
-        height: 6,
-        borderRadius: 6,
-        backgroundColor: 'rgba(0,0,0,0.2)',
-        marginTop: -4,
+        elevation: 6,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 3 },
+        shadowOpacity: 0.2,
+        shadowRadius: 5,
     },
     attribution: {
         position: 'absolute',
-        bottom: 6,
-        right: 8,
-        backgroundColor: 'rgba(255,255,255,0.8)',
+        bottom: 10,
+        left: 10,
+        backgroundColor: 'rgba(255,255,255,0.7)',
         paddingHorizontal: 6,
         paddingVertical: 2,
         borderRadius: 4,
     },
-    attributionText: {
-        fontSize: 9,
-        color: '#6B7280',
-    },
-
-    // ── Form ──
+    attributionText: { fontSize: 8, color: '#666' },
     formCard: {
         flex: 1,
         backgroundColor: '#fff',
-        borderTopLeftRadius: 28,
-        borderTopRightRadius: 28,
-        paddingHorizontal: 16,
-        paddingTop: 20,
-        paddingBottom: 30,
-        marginTop: -20,
-        elevation: 20,
+        marginTop: -25,
+        borderTopLeftRadius: 30,
+        borderTopRightRadius: 30,
+        paddingHorizontal: 20,
+        paddingTop: 25,
         shadowColor: '#000',
-        shadowOffset: { width: 0, height: -8 },
-        shadowOpacity: 0.08,
-        shadowRadius: 16,
+        shadowOffset: { width: 0, height: -10 },
+        shadowOpacity: 0.05,
+        shadowRadius: 10,
+        elevation: 10,
+    },
+    expandBtn: {
+        position: 'absolute',
+        top: 50,
+        right: 20,
+        width: 44,
+        height: 44,
+        borderRadius: 22,
+        backgroundColor: '#fff',
+        justifyContent: 'center',
+        alignItems: 'center',
+        elevation: 6,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 3 },
+        shadowOpacity: 0.2,
+        shadowRadius: 5,
     },
     addressHeader: {
         flexDirection: 'row',
-        alignItems: 'flex-start',
-        marginBottom: 18,
-        gap: 10,
+        alignItems: 'center',
+        marginBottom: 25,
+        gap: 15,
     },
     addressInfo: { flex: 1 },
-    mainAddr: { fontSize: 16, fontWeight: '700', color: '#111827' },
-    subAddr: { fontSize: 12, color: '#6B7280', marginTop: 3, lineHeight: 17 },
+    mainAddr: { fontSize: 20, fontWeight: '800', color: '#111827', marginBottom: 4 },
+    subAddr: { fontSize: 14, color: '#6B7280', lineHeight: 20 },
     changeBtn: {
-        borderWidth: 1.5,
-        borderColor: '#22C55E',
-        paddingHorizontal: 12,
-        paddingVertical: 6,
-        borderRadius: 8,
+        backgroundColor: '#F3F4F6',
+        paddingHorizontal: 14,
+        paddingVertical: 8,
+        borderRadius: 10,
     },
-    changeText: { fontSize: 12, color: '#22C55E', fontWeight: '600' },
-
+    changeText: { fontSize: 13, fontWeight: '700', color: '#22C55E' },
     input: {
+        backgroundColor: '#F9FAFB',
+        paddingHorizontal: 16,
+        paddingVertical: 14,
+        borderRadius: 14,
+        fontSize: 15,
+        color: '#111',
         borderWidth: 1,
         borderColor: '#E5E7EB',
-        borderRadius: 12,
-        paddingHorizontal: 14,
-        paddingVertical: 13,
-        fontSize: 14,
-        color: '#111827',
-        marginBottom: 12,
-        backgroundColor: '#FAFAFA',
+        marginBottom: 16,
     },
     inputWrapper: {
         flexDirection: 'row',
         alignItems: 'center',
-        marginBottom: 12,
-    },
-    inputField: {
-        flex: 1,
+        backgroundColor: '#F9FAFB',
+        borderRadius: 14,
         borderWidth: 1,
         borderColor: '#E5E7EB',
-        borderRadius: 12,
-        paddingHorizontal: 14,
-        paddingVertical: 13,
-        fontSize: 14,
-        color: '#111827',
-        backgroundColor: '#FAFAFA',
+        marginBottom: 16,
+        paddingHorizontal: 16,
     },
-    inputIcon: {
-        position: 'absolute',
-        right: 14,
-        top: 14,
-    },
+    inputField: { flex: 1, paddingVertical: 14, fontSize: 15, color: '#111' },
+    inputIcon: { marginLeft: 10 },
     checkboxRow: {
         flexDirection: 'row',
         alignItems: 'center',
-        marginBottom: 20,
-        gap: 8,
+        gap: 10,
+        marginBottom: 25,
+        marginLeft: 4,
     },
-    checkboxText: { fontSize: 13, color: '#6B7280' },
-
-    saveAsLabel: { fontSize: 12, color: '#9CA3AF', marginBottom: 10 },
-    saveAsRow: { flexDirection: 'row', gap: 10, marginBottom: 24 },
+    checkboxText: { fontSize: 14, color: '#4B5563', fontWeight: '500' },
+    saveAsLabel: {
+        fontSize: 12,
+        fontWeight: '800',
+        color: '#9CA3AF',
+        letterSpacing: 1,
+        marginBottom: 12,
+        marginLeft: 4,
+    },
+    saveAsRow: {
+        flexDirection: 'row',
+        gap: 12,
+        marginBottom: 35,
+    },
     saveAsBtn: {
         flex: 1,
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: '#F3F4F6',
+        gap: 8,
+        backgroundColor: '#F9FAFB',
+        paddingVertical: 12,
         borderRadius: 12,
-        paddingVertical: 11,
-        gap: 6,
+        borderWidth: 1,
+        borderColor: '#E5E7EB',
     },
     saveAsActive: {
-        backgroundColor: '#F0FDF4',
-        borderWidth: 1.5,
+        backgroundColor: '#E7F9ED',
         borderColor: '#22C55E',
     },
-    saveAsText: { fontSize: 13, color: '#6B7280', fontWeight: '600' },
-    saveAsActiveText: { color: '#22C55E', fontWeight: '700' },
-
+    saveAsText: { fontSize: 14, fontWeight: '700', color: '#6B7280' },
+    saveAsActiveText: { color: '#22C55E' },
     confirmBtn: {
         backgroundColor: '#22C55E',
-        borderRadius: 14,
-        paddingVertical: 16,
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
-        gap: 8,
+        gap: 10,
+        paddingVertical: 18,
+        borderRadius: 16,
+        marginBottom: 30,
         shadowColor: '#22C55E',
-        shadowOffset: { width: 0, height: 6 },
+        shadowOffset: { width: 0, height: 4 },
         shadowOpacity: 0.3,
-        shadowRadius: 10,
+        shadowRadius: 8,
         elevation: 6,
     },
-    confirmText: { color: '#fff', fontSize: 16, fontWeight: '800' },
+    confirmText: { color: '#fff', fontSize: 18, fontWeight: '800' },
 });
