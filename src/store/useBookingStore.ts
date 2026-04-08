@@ -26,6 +26,7 @@ interface BookingState {
 
     addDrop: () => void;
     addPickup: () => void;
+    removeDrop: (id: string) => void;
 
     // Computed-like helper
     getActiveLocation: () => LocationEntry['location'] | undefined;
@@ -66,6 +67,10 @@ export const useBookingStore = create<BookingState>((set, get) => ({
 
     addPickup: () => set((state) => ({
         pickups: [...state.pickups, { id: `p${Date.now()}`, location: null, details: null }]
+    })),
+
+    removeDrop: (id) => set((state) => ({
+        drops: state.drops.length > 1 ? state.drops.filter(d => d.id !== id) : state.drops
     })),
 
     getActiveLocation: () => {

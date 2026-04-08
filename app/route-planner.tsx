@@ -24,9 +24,9 @@ export default function RoutePlannerScreen() {
         drops, 
         setAddressSheetType, 
         setActiveAddressId, 
-        activeAddressId,
         addPickup, 
         addDrop,
+        removeDrop,
         setPickups,
     } = useBookingStore();
 
@@ -68,16 +68,68 @@ export default function RoutePlannerScreen() {
     };
 
     const handleConfirmRoute = () => {
-        // Validate if at least one pickup and one drop are set
         const hasPickup = pickups.some(p => p.location !== null);
         const hasDrop = drops.some(d => d.location !== null);
 
         if (!hasPickup || !hasDrop) {
-            alert(t('setBothLocations'));
+            alert(t('setBothLocations') || 'Please set both pickup and drop locations');
             return;
         }
 
         router.push('/select-vehicle');
+    };
+
+    const renderTimelineRow = (
+        iconColor: string,
+        item: { id: string, location: any, details?: any },
+        onPress: () => void,
+        isLast: boolean,
+        onAdd?: () => void,
+        onRemove?: () => void
+    ) => {
+        const hasLocation = !!item.location;
+        const address = item.location?.address || item.location?.name || "";
+        const placeholder = item.id.startsWith('p') ? "Where is your pickup?" : "Where is your drop?";
+
+        return (
+            <View style={styles.timelineRow}>
+                <View style={styles.timelineIconCol}>
+                    <Ionicons name="location-sharp" size={20} color={iconColor} />
+                    {!isLast && <View style={styles.timelineLine} />}
+                </View>
+
+                <TouchableOpacity style={styles.timelineInputBox} onPress={onPress}>
+                    {hasLocation ? (
+                        <View style={styles.cardContent}>
+                            <Text style={styles.addressText} numberOfLines={2}>
+                                {address}
+                            </Text>
+                        </View>
+                    ) : (
+                        <Text style={styles.timelinePlaceholder}>
+                            {placeholder}
+                        </Text>
+                    )}
+                    
+                    <View style={styles.reorderHandle}>
+                        <Ionicons name="reorder-two-outline" size={24} color="#D1D5DB" />
+                    </View>
+                </TouchableOpacity>
+
+                <View style={styles.actionBlock}>
+                    {onRemove && (
+                        <TouchableOpacity onPress={onRemove} style={styles.plusMinBtn}>
+                            <Ionicons name="remove-circle-outline" size={22} color="#EF4444" />
+                        </TouchableOpacity>
+                    )}
+                    {onAdd && (
+                        <TouchableOpacity onPress={onAdd} style={styles.plusMinBtn}>
+                            <Ionicons name="add-circle-outline" size={22} color={Colors.primary} />
+                        </TouchableOpacity>
+                    )}
+                </View>
+            </View>
+        );
     };
 
     return (
@@ -85,75 +137,74 @@ export default function RoutePlannerScreen() {
             {/* Header */}
             <View style={styles.header}>
                 <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
-                    <Ionicons name="chevron-back" size={24} color="#111" />
+                    <Ionicons name="arrow-back" size={24} color="#111" />
                 </TouchableOpacity>
-                <View>
-                    <Text style={styles.title}>{t('planYourRoute')}</Text>
-                    <Text style={styles.subtitle}>{t('routeSub')}</Text>
-                </View>
+                <Text style={styles.title}>Choose your location(s)</Text>
             </View>
 
             <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
-                {/* Pickup Section */}
-                <View style={styles.section}>
-                    <Text style={styles.sectionLabel}>{t('pickupPoint')}</Text>
-                    {pickups.map((p, idx) => (
-                        <LocationCard
-                            key={p.id}
-                            entry={p}
-                            index={idx}
-                            type="pickup"
-                            onPress={() => handleLocationPress(p.id, 'pickup')}
-                            showBottomConnector={idx < pickups.length - 1 || drops.length > 0}
-                        />
-                    ))}
-                    <TouchableOpacity style={styles.addBtn} onPress={addPickup}>
-                        <Ionicons name="add-circle-outline" size={20} color={Colors.primary} />
-                        <Text style={styles.addBtnText}>{t('addStop')}</Text>
+                
+                {/* Timeline Box */}
+                <View style={styles.timelineContainer}>
+                    {/* Pickup */}
+                    {renderTimelineRow(
+                        '#111',
+                        pickups[0],
+                        () => handleLocationPress(pickups[0].id, 'pickup'),
+                        false,
+                        addDrop
+                    )}
+
+                    {/* Drops */}
+                    {drops.map((d, idx) => {
+                        const isLast = idx === drops.length - 1;
+                        
+                        return (
+                            <React.Fragment key={d.id}>
+                                {renderTimelineRow(
+                                    isLast && d.location ? '#EF4444' : '#111',
+                                    d,
+                                    () => handleLocationPress(d.id, 'drop'),
+                                    isLast,
+                                    isLast ? addDrop : undefined,
+                                    drops.length > 1 ? () => removeDrop(d.id) : undefined
+                                )}
+                            </React.Fragment>
+                        );
+                    })}
+                </View>
+
+                {/* Quick Selection Options Row */}
+                <View style={styles.quickSelectRow}>
+                    <TouchableOpacity style={styles.quickBtn} onPress={() => router.push({ pathname: '/select-on-map', params: { returnTo: 'address-details' }})}>
+                        <Ionicons name="map-outline" size={18} color={Colors.primary} />
+                        <Text style={[styles.quickBtnText, {color: Colors.primary}]}>Select on map</Text>
+                    </TouchableOpacity>
+                    <View style={styles.quickDivider} />
+                    <TouchableOpacity style={styles.quickBtn} onPress={() => router.push('/saved-addresses')}>
+                        <Ionicons name="heart" size={18} color={Colors.primary} />
+                        <Text style={[styles.quickBtnText, {color: Colors.primary}]}>Saved Address</Text>
                     </TouchableOpacity>
                 </View>
 
-                {/* Drop Section */}
-                <View style={[styles.section, { marginTop: 20 }]}>
-                    <Text style={styles.sectionLabel}>{t('dropPoint')}</Text>
-                    {drops.map((d, idx) => (
-                        <LocationCard
-                            key={d.id}
-                            entry={d}
-                            index={idx}
-                            type="drop"
-                            onPress={() => handleLocationPress(d.id, 'drop')}
-                            showBottomConnector={idx < drops.length - 1}
-                        />
+                {/* Recents */}
+                <View style={styles.recentsSection}>
+                    <Text style={styles.recentsTitle}>Recent Search</Text>
+                    
+                    {[1, 2, 3].map((item) => (
+                        <TouchableOpacity key={item} style={styles.recentItem}>
+                            <View style={styles.recentIcon}>
+                                <Ionicons name="time-outline" size={18} color="#6B7280" />
+                            </View>
+                            <View style={styles.recentTextCol}>
+                                <Text style={styles.recentName}>Address label {item}</Text>
+                                <Text style={styles.recentSub} numberOfLines={1}>Detailed address...</Text>
+                            </View>
+                            <TouchableOpacity style={styles.saveIconBtn}>
+                                <Ionicons name="heart-outline" size={20} color="#6B7280" />
+                            </TouchableOpacity>
+                        </TouchableOpacity>
                     ))}
-                    <TouchableOpacity style={styles.addBtn} onPress={addDrop}>
-                        <Ionicons name="add-circle-outline" size={20} color={Colors.primary} />
-                        <Text style={styles.addBtnText}>{t('addStop')}</Text>
-                    </TouchableOpacity>
-                </View>
-                {/* Quick Select Grid */}
-                <View style={styles.quickSelectSection}>
-                    <Text style={styles.quickSelectTitle}>{t('quickSelect')}</Text>
-                    <View style={styles.grid}>
-                        <TouchableOpacity 
-                            style={styles.gridItem}
-                            onPress={() => {
-                                // Default to first pickup if nothing else is active
-                                if (!activeAddressId) {
-                                    setAddressSheetType('pickup');
-                                    setActiveAddressId(pickups[0].id);
-                                }
-                                router.push({ pathname: '/select-on-map', params: { returnTo: 'address-details' } });
-                            }}
-                        >
-                            <Ionicons name="map-outline" size={24} color={Colors.primary} />
-                            <Text style={styles.gridText}>{t('selectOnMap')}</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity style={styles.gridItem}>
-                            <Ionicons name="bookmark-outline" size={24} color={Colors.primary} />
-                            <Text style={styles.gridText}>{t('savedAddresses')}</Text>
-                        </TouchableOpacity>
-                    </View>
                 </View>
             </ScrollView>
 
@@ -163,11 +214,9 @@ export default function RoutePlannerScreen() {
                     style={styles.confirmBtn}
                     onPress={handleConfirmRoute}
                 >
-                    <Text style={styles.confirmText}>{t('confirmRoute')}</Text>
-                    <Ionicons name="checkmark-circle" size={20} color="#fff" />
+                    <Text style={styles.confirmText}>Confirm & Proceed</Text>
                 </TouchableOpacity>
             </View>
-
         </View>
     );
 }
@@ -184,37 +233,148 @@ const styles = StyleSheet.create({
         borderBottomColor: '#F3F4F6',
     },
     backBtn: { marginRight: 15 },
-    title: { fontSize: 22, fontWeight: '800', color: '#111' },
-    subtitle: { fontSize: 14, color: '#6B7280', marginTop: 2 },
-    scroll: { padding: 20 },
-    section: { marginBottom: 10 },
-    sectionLabel: { fontSize: 12, fontWeight: '800', color: '#9CA3AF', letterSpacing: 1, marginBottom: 15 },
-    addBtn: {
+    title: { fontSize: 18, fontWeight: '700', color: '#111' },
+    
+    scroll: { paddingBottom: 40 },
+    
+    // Timeline Structure
+    timelineContainer: {
+        margin: 20,
+        padding: 16,
+        backgroundColor: '#fff',
+        borderRadius: 16,
+        borderWidth: 1.5,
+        borderColor: '#E5E7EB',
+    },
+    timelineRow: {
+        flexDirection: 'row',
+        alignItems: 'flex-start',
+        minHeight: 50,
+    },
+    timelineIconCol: {
+        alignItems: 'center',
+        width: 30,
+    },
+    timelineLine: {
+        width: 2,
+        flex: 1,
+        backgroundColor: '#D1D5DB',
+        marginVertical: 4,
+        borderStyle: 'dashed',
+    },
+    timelineInputBox: {
+        flex: 1,
+        minHeight: 56,
+        backgroundColor: '#F9FAFB',
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: '#E5E7EB',
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 8,
-        paddingVertical: 12,
-        paddingHorizontal: 15,
-        backgroundColor: '#F0FDF4',
-        borderRadius: 12,
-        marginTop: 10,
-        alignSelf: 'flex-start',
+        paddingHorizontal: 12,
+        marginHorizontal: 8,
+        marginBottom: 16,
     },
-    addBtnText: { color: Colors.primary, fontWeight: '700', fontSize: 14 },
-    quickSelectSection: { marginTop: 30 },
-    quickSelectTitle: { fontSize: 16, fontWeight: '700', color: '#111', marginBottom: 15 },
-    grid: { flexDirection: 'row', gap: 15 },
-    gridItem: {
+    timelinePlaceholder: {
+        fontSize: 14,
+        color: '#9CA3AF',
+        fontWeight: '500',
         flex: 1,
-        backgroundColor: '#F9FAFB',
-        padding: 20,
-        borderRadius: 20,
-        alignItems: 'center',
-        gap: 10,
-        borderWidth: 1,
-        borderColor: '#F3F4F6',
     },
-    gridText: { fontSize: 14, fontWeight: '600', color: '#374151' },
+    cardContent: {
+        flex: 1,
+        justifyContent: 'center',
+        paddingVertical: 8,
+    },
+    addressText: {
+        fontSize: 14,
+        color: '#111',
+        fontWeight: '600',
+        lineHeight: 20,
+    },
+    reorderHandle: {
+        marginLeft: 8,
+    },
+    actionBlock: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        height: 56, // Match inputBox minHeight
+    },
+    plusMinBtn: {
+        padding: 4,
+        marginLeft: 4,
+    },
+
+    // Quick Actions Row
+    quickSelectRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        paddingHorizontal: 20,
+        marginBottom: 24,
+    },
+    quickBtn: {
+        flex: 1,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        paddingVertical: 12,
+        gap: 8,
+    },
+    quickBtnText: {
+        fontSize: 14,
+        fontWeight: '600',
+        color: '#4B5563',
+    },
+    quickDivider: {
+        width: 1,
+        height: 24,
+        backgroundColor: '#D1D5DB',
+        marginHorizontal: 10,
+    },
+
+    // Recents
+    recentsSection: {
+        paddingHorizontal: 20,
+    },
+    recentsTitle: {
+        fontSize: 16,
+        fontWeight: '700',
+        color: '#111',
+        marginBottom: 12,
+    },
+    recentItem: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingVertical: 14,
+        borderBottomWidth: 1,
+        borderBottomColor: '#F3F4F6',
+    },
+    recentIcon: {
+        width: 36,
+        height: 36,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    recentTextCol: {
+        flex: 1,
+        paddingHorizontal: 12,
+    },
+    recentName: {
+        fontSize: 14,
+        fontWeight: '600',
+        color: '#111',
+    },
+    recentSub: {
+        fontSize: 13,
+        color: '#6B7280',
+        marginTop: 2,
+    },
+    saveIconBtn: {
+        padding: 4,
+    },
+
+    // Footer
     footer: {
         padding: 20,
         paddingBottom: 40,
@@ -226,9 +386,13 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
-        gap: 10,
-        paddingVertical: 18,
-        borderRadius: 18,
+        paddingVertical: 16,
+        borderRadius: 16,
+        shadowColor: Colors.primary,
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.3,
+        shadowRadius: 8,
+        elevation: 6,
     },
-    confirmText: { color: '#fff', fontSize: 18, fontWeight: '800' },
+    confirmText: { color: '#fff', fontSize: 16, fontWeight: '800' },
 });

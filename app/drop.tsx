@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Colors } from '../src/constants/Colors';
 import { OlaPlacePrediction, getPlaceDetails, searchPlaces, reverseGeocode } from '../src/services/olaMapsApi';
 import { useBookingStore } from '../src/store/useBookingStore';
 
@@ -144,18 +145,25 @@ export default function LocationSearchScreen() {
     // ─── Render helpers ───────────────────────────────────────────────────────
     const renderPrediction = ({ item }: { item: OlaPlacePrediction }) => (
         <TouchableOpacity style={styles.resultItem} onPress={() => handleSelectPrediction(item)}>
-            <View style={[styles.resultIconCircle, { backgroundColor: accentBg }]}>
-                <Ionicons name="location-outline" size={18} color={accentColor} />
+            <View style={styles.resultIconCircle}>
+                <Ionicons name="time-outline" size={18} color="#6B7280" />
             </View>
             <View style={styles.resultTextCol}>
-                <Text style={styles.resultName} numberOfLines={1}>
-                    {item.structured_formatting.main_text}
-                </Text>
+                <View style={styles.resultHeaderRow}>
+                    <Text style={styles.resultName} numberOfLines={1}>
+                        Address label
+                    </Text>
+                    <View style={styles.nameBadge}>
+                        <Text style={styles.nameBadgeText} numberOfLines={1}>{item.structured_formatting.main_text || 'NAME'}</Text>
+                    </View>
+                </View>
                 <Text style={styles.resultAddr} numberOfLines={1}>
                     {item.structured_formatting.secondary_text || item.description}
                 </Text>
             </View>
-            <Ionicons name="chevron-forward" size={16} color="#D1D5DB" />
+            <TouchableOpacity style={styles.saveBtn}>
+                <Ionicons name="heart-outline" size={20} color="#6B7280" />
+            </TouchableOpacity>
         </TouchableOpacity>
     );
 
@@ -165,11 +173,18 @@ export default function LocationSearchScreen() {
                 <Ionicons name="time-outline" size={18} color="#6B7280" />
             </View>
             <View style={styles.resultTextCol}>
-                <Text style={styles.resultName} numberOfLines={1}>{item.name}</Text>
+                <View style={styles.resultHeaderRow}>
+                    <Text style={styles.resultName} numberOfLines={1}>
+                        Address label
+                    </Text>
+                    <View style={styles.nameBadge}>
+                        <Text style={styles.nameBadgeText} numberOfLines={1}>{item.name}</Text>
+                    </View>
+                </View>
                 <Text style={styles.resultAddr} numberOfLines={1}>{item.address}</Text>
             </View>
             <TouchableOpacity style={styles.saveBtn}>
-                <Ionicons name="bookmark-outline" size={18} color="#22C55E" />
+                <Ionicons name="heart-outline" size={20} color="#6B7280" />
             </TouchableOpacity>
         </TouchableOpacity>
     );
@@ -184,16 +199,23 @@ export default function LocationSearchScreen() {
         <View style={styles.container}>
             {/* ── Header ── */}
             <View style={[styles.headerWrapper, { paddingTop: insets.top + 10 }]}>
-                <View style={styles.header}>
-                    <TouchableOpacity onPress={() => router.back()} style={styles.backBtnCircle}>
-                        <Ionicons name="chevron-back" size={22} color="#111" />
+                {/* Title Row */}
+                <View style={styles.headerTitleRow}>
+                    <TouchableOpacity onPress={() => router.back()} style={styles.backBtnWrapper}>
+                        <Ionicons name="arrow-back" size={24} color="#111" />
                     </TouchableOpacity>
+                    <Text style={styles.headerTitleText}>
+                        {isPickup ? 'Pick-up Location' : `Drop Location ${drops.findIndex(d => d.id === locationId) + 1 || ''}`}
+                    </Text>
+                </View>
 
+                {/* Search Input Row */}
+                <View style={styles.header}>
                     <View style={styles.searchWrapper}>
-                        <View style={[styles.inputDot, { backgroundColor: accentColor }]} />
+                        <Ionicons name="location-outline" size={20} color="#6B7280" style={{ marginRight: 8 }} />
                         <TextInput
                             style={styles.input}
-                            placeholder={isPickup ? t('searchPlaceholderPickup') : t('searchPlaceholderDrop')}
+                            placeholder={isPickup ? "Where is your pickup" : "Where is your drop"}
                             placeholderTextColor="#9CA3AF"
                             value={search}
                             onChangeText={setSearch}
@@ -201,42 +223,25 @@ export default function LocationSearchScreen() {
                             returnKeyType="search"
                         />
                         {loading ? (
-                            <ActivityIndicator size="small" color={accentColor} style={{ marginLeft: 6 }} />
+                            <ActivityIndicator size="small" color="#111" style={{ marginLeft: 6 }} />
                         ) : search.length > 0 ? (
                             <TouchableOpacity onPress={() => setSearch('')}>
                                 <Ionicons name="close-circle" size={20} color="#9CA3AF" />
                             </TouchableOpacity>
-                        ) : (
-                            <Ionicons name="search" size={18} color="#9CA3AF" />
-                        )}
+                        ) : null}
                     </View>
                 </View>
 
-                {/* Quick actions */}
+                {/* Quick actions (Select on Map | Saved Addresses) */}
                 <View style={styles.quickActions}>
                     <TouchableOpacity style={styles.actionBtn} onPress={() => router.replace({ pathname: '/select-on-map', params: { returnTo: 'address-details' } })}>
-                        <View style={styles.actionIconBg}>
-                            <Ionicons name="map-outline" size={16} color="#22C55E" />
-                        </View>
-                        <Text style={styles.actionText}>{t('selectOnMap')}</Text>
-                    </TouchableOpacity>
-                    <View style={styles.vDivider} />
-                    <TouchableOpacity style={styles.actionBtn} onPress={handleCurrentLocation} disabled={locating}>
-                        <View style={styles.actionIconBg}>
-                            {locating ? (
-                                <ActivityIndicator size="small" color="#22C55E" />
-                            ) : (
-                                <Ionicons name="location-outline" size={16} color="#22C55E" />
-                            )}
-                        </View>
-                        <Text style={styles.actionText}>{t('currentLocation')}</Text>
+                        <Ionicons name="map-outline" size={16} color={Colors.primary} />
+                        <Text style={[styles.actionText, {color: Colors.primary}]}>Select on Map</Text>
                     </TouchableOpacity>
                     <View style={styles.vDivider} />
                     <TouchableOpacity style={styles.actionBtn} onPress={() => router.push('/saved-addresses')}>
-                        <View style={styles.actionIconBg}>
-                            <Ionicons name="bookmark-outline" size={16} color="#22C55E" />
-                        </View>
-                        <Text style={styles.actionText}>{t('savedAddresses')}</Text>
+                        <Ionicons name="heart" size={16} color={Colors.primary} />
+                        <Text style={[styles.actionText, {color: Colors.primary}]}>Saved Addresses</Text>
                     </TouchableOpacity>
                 </View>
             </View>
@@ -280,86 +285,71 @@ const styles = StyleSheet.create({
     // Header
     headerWrapper: {
         backgroundColor: '#fff',
-        borderBottomLeftRadius: 24,
-        borderBottomRightRadius: 24,
         paddingBottom: 14,
-        elevation: 10,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.08,
-        shadowRadius: 12,
         zIndex: 10,
     },
-    header: {
+    headerTitleRow: {
         flexDirection: 'row',
         alignItems: 'center',
         paddingHorizontal: 16,
-        marginBottom: 12,
-        gap: 10,
+        marginBottom: 16,
     },
-    backBtnCircle: {
-        width: 42,
-        height: 42,
-        borderRadius: 21,
-        backgroundColor: '#F3F4F6',
-        alignItems: 'center',
-        justifyContent: 'center',
+    backBtnWrapper: {
+        marginRight: 10,
+        padding: 4,
+    },
+    headerTitleText: {
+        fontSize: 18,
+        fontWeight: '700',
+        color: '#111',
+    },
+    header: {
+        paddingHorizontal: 16,
+        marginBottom: 16,
     },
     searchWrapper: {
-        flex: 1,
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: '#F9FAFB',
-        borderRadius: 14,
-        paddingHorizontal: 12,
+        backgroundColor: '#fff',
+        borderRadius: 25,
+        paddingHorizontal: 16,
         height: 50,
-        borderWidth: 1.5,
-        borderColor: '#E5E7EB',
-    },
-    inputDot: {
-        width: 9,
-        height: 9,
-        borderRadius: 5,
-        marginRight: 10,
+        borderWidth: 1,
+        borderColor: '#111',
     },
     input: {
         flex: 1,
         fontSize: 15,
-        fontWeight: '600',
-        color: '#111827',
+        fontWeight: '500',
+        color: '#111',
     },
 
     // Quick actions
     quickActions: {
         flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
         paddingHorizontal: 16,
+        marginBottom: 10,
     },
     actionBtn: {
-        flex: 1,
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
-        height: 38,
+        paddingHorizontal: 16,
+        paddingVertical: 8,
         gap: 6,
     },
-    actionIconBg: {
-        width: 26,
-        height: 26,
-        borderRadius: 13,
-        backgroundColor: '#F0FDF4',
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
     actionText: {
-        fontSize: 13,
-        fontWeight: '700',
-        color: '#22C55E',
+        fontSize: 14,
+        fontWeight: '600',
+        color: '#4B5563',
     },
     vDivider: {
         width: 1,
-        height: 22,
-        backgroundColor: '#E5E7EB',
-        alignSelf: 'center',
+        height: 18,
+        backgroundColor: '#D1D5DB',
+        marginHorizontal: 8,
     },
 
     // List
@@ -369,7 +359,7 @@ const styles = StyleSheet.create({
         justifyContent: 'space-between',
         alignItems: 'center',
         paddingHorizontal: 20,
-        paddingTop: 18,
+        paddingTop: 10,
         paddingBottom: 10,
     },
     listHeaderText: {
@@ -396,21 +386,36 @@ const styles = StyleSheet.create({
     resultIconCircle: {
         width: 36,
         height: 36,
-        borderRadius: 18,
-        backgroundColor: '#F3F4F6',
         alignItems: 'center',
         justifyContent: 'center',
     },
     resultTextCol: { flex: 1 },
+    resultHeaderRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        marginBottom: 4,
+    },
     resultName: {
-        fontSize: 15,
-        fontWeight: '700',
-        color: '#111827',
+        fontSize: 14,
+        fontWeight: '500',
+        color: '#4B5563',
+    },
+    nameBadge: {
+        backgroundColor: '#E5E7EB',
+        paddingHorizontal: 6,
+        paddingVertical: 2,
+        borderRadius: 4,
+        maxWidth: 150,
+    },
+    nameBadgeText: {
+        fontSize: 11,
+        fontWeight: '600',
+        color: '#111',
     },
     resultAddr: {
-        fontSize: 12,
-        color: '#6B7280',
-        marginTop: 2,
+        fontSize: 13,
+        color: '#111',
         fontWeight: '500',
     },
     saveBtn: { padding: 4 },

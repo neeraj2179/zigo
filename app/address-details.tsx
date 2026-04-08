@@ -1,9 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-    ActivityIndicator,
     KeyboardAvoidingView,
     Platform,
     ScrollView,
@@ -11,10 +10,11 @@ import {
     Text,
     TextInput,
     TouchableOpacity,
-    View,
+    View
 } from 'react-native';
 
 import InteractiveMap from '../src/components/InteractiveMap';
+import { Colors } from '../src/constants/Colors';
 import { reverseGeocode } from '../src/services/olaMapsApi';
 import { useBookingStore } from '../src/store/useBookingStore';
 
@@ -28,6 +28,7 @@ export default function AddressDetailsScreen() {
     const { t } = useTranslation();
     const { pickups, drops, activeAddressId, addressSheetType, setPickups, setDrops } = useBookingStore();
 
+    const [locationTag, setLocationTag] = useState('');
     const [house, setHouse] = useState('');
     const [name, setName] = useState('');
     const [mobile, setMobile] = useState('');
@@ -69,11 +70,11 @@ export default function AddressDetailsScreen() {
     const displayAddress = resolvedAddress?.address || activeEntry?.location?.address || t('tapOnMapToContinue');
 
     const handleConfirm = () => {
-        const details = { house, name, mobile, saveAs };
+        const details = { house, name, mobile, saveAs, locationTag };
         const location = {
             lat: currentLat,
             lng: currentLng,
-            name: resolvedAddress?.name || activeEntry?.location?.name || house || t('setYourLocation'),
+            name: locationTag || resolvedAddress?.name || activeEntry?.location?.name || t('setYourLocation'),
             address: resolvedAddress?.address || activeEntry?.location?.address || house || '',
         };
 
@@ -94,9 +95,9 @@ export default function AddressDetailsScreen() {
         <View style={styles.container}>
             {/* ── Map (Interactive Ola Map) ── */}
             <View style={styles.mapContainer}>
-                <InteractiveMap 
-                    lat={currentLat} 
-                    lng={currentLng} 
+                <InteractiveMap
+                    lat={currentLat}
+                    lng={currentLng}
                     onLocationChange={(lat, lng) => {
                         setCurrentLat(lat);
                         setCurrentLng(lng);
@@ -109,8 +110,8 @@ export default function AddressDetailsScreen() {
                 </TouchableOpacity>
 
                 {/* Full screen button */}
-                <TouchableOpacity 
-                    onPress={() => router.push({ pathname: '/select-on-map', params: { returnTo: 'back' } })} 
+                <TouchableOpacity
+                    onPress={() => router.push({ pathname: '/select-on-map', params: { returnTo: 'back' } })}
                     style={styles.expandBtn}
                 >
                     <Ionicons name="expand" size={20} color="#111" />
@@ -127,104 +128,152 @@ export default function AddressDetailsScreen() {
                 behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
                 style={styles.formCard}
             >
-                <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+                <ScrollView 
+                    showsVerticalScrollIndicator={false} 
+                    keyboardShouldPersistTaps="handled"
+                    contentContainerStyle={{ paddingBottom: 60 }}
+                >
 
-                    {/* Resolved address row */}
-                    <View style={styles.addressHeader}>
-                        <View style={styles.addressInfo}>
-                            {resolving ? (
-                                <ActivityIndicator size="small" color="#22C55E" />
-                            ) : (
-                                <>
-                                    <Text style={styles.mainAddr} numberOfLines={1}>{displayName}</Text>
-                                    <Text style={styles.subAddr} numberOfLines={2}>{displayAddress}</Text>
-                                </>
-                            )}
+                    {/* Header: Location & Pin */}
+                    <View style={styles.locationHeaderRow}>
+                        <View style={styles.pinIconWrapper}>
+                            <Ionicons name="location" size={26} color={Colors.primary} />
                         </View>
-                        <TouchableOpacity style={styles.changeBtn} onPress={() => router.back()}>
-                            <Text style={styles.changeText}>{t('change')}</Text>
-                        </TouchableOpacity>
+                        <View style={styles.locationContentWrapper}>
+                            <View style={styles.titleInputRow}>
+                                <TextInput
+                                    style={styles.locationTitleInput}
+                                    placeholder="Location Tag (e.g. My Home)"
+                                    placeholderTextColor="#9CA3AF"
+                                    value={locationTag}
+                                    onChangeText={setLocationTag}
+                                />
+                                <TouchableOpacity style={styles.changeBtn} onPress={() => router.back()}>
+                                    <Text style={styles.changeText}>{t('change') || 'Change'}</Text>
+                                </TouchableOpacity>
+                            </View>
+
+                            <Text style={styles.addressText} numberOfLines={2}>
+                                {resolving ? 'Loading...' : (displayAddress || 'No Address Found')}
+                            </Text>
+                        </View>
                     </View>
 
-                    {/* House / apt */}
-                    <TextInput
-                        style={styles.input}
-                        placeholder={t('housePlaceholder')}
-                        placeholderTextColor="#9CA3AF"
-                        value={house}
-                        onChangeText={setHouse}
-                    />
+                    {/* Divider */}
+                    <View style={styles.divider} />
 
-                    {/* Sender name */}
-                    <View style={styles.inputWrapper}>
-                        <TextInput
-                            style={styles.inputField}
-                            placeholder={addressSheetType === 'pickup' ? t('senderName') : t('receiverName')}
-                            placeholderTextColor="#9CA3AF"
-                            value={name}
-                            onChangeText={setName}
-                        />
-                        <Ionicons name="person-outline" size={18} color="#9CA3AF" style={styles.inputIcon} />
+                    {/* House / Apartment details */}
+                    <View style={styles.inputGroup}>
+                        <Text style={styles.inputLabel}>
+                            {t('houseDetailsLabel')}
+                        </Text>
+                        <View style={styles.inputContainer}>
+                            <TextInput
+                                style={styles.inputField}
+                                placeholder={t('houseDetailsPlaceholder')}
+                                placeholderTextColor="#9CA3AF"
+                                value={house}
+                                onChangeText={setHouse}
+                            />
+                            <Ionicons name="home-outline" size={20} color="#6B7280" />
+                        </View>
                     </View>
 
-                    {/* Sender mobile */}
-                    <View style={styles.inputWrapper}>
-                        <TextInput
-                            style={styles.inputField}
-                            placeholder={addressSheetType === 'pickup' ? t('senderMobile') : t('receiverMobile')}
-                            placeholderTextColor="#9CA3AF"
-                            keyboardType="phone-pad"
-                            value={mobile}
-                            onChangeText={setMobile}
-                        />
-                        <Ionicons name="call-outline" size={18} color="#9CA3AF" style={styles.inputIcon} />
+                    {/* Sender / Receiver name */}
+                    <View style={styles.inputGroup}>
+                        <Text style={styles.inputLabel}>
+                            {addressSheetType === 'pickup' ? "Sender's Name" : "Receiver's Name"}
+                        </Text>
+                        <View style={styles.inputContainer}>
+                            <TextInput
+                                style={styles.inputField}
+                                placeholder="Enter name"
+                                placeholderTextColor="#9CA3AF"
+                                value={name}
+                                onChangeText={setName}
+                            />
+                            <Ionicons name="person-outline" size={20} color="#6B7280" />
+                        </View>
+                    </View>
+
+                    {/* Sender / Receiver mobile */}
+                    <View style={styles.inputGroup}>
+                        <Text style={styles.inputLabel}>
+                            {addressSheetType === 'pickup' ? t('senderMobileNumber') : t('receiverMobileNumber')}
+                        </Text>
+                        <View style={styles.inputContainer}>
+                            <TextInput
+                                style={styles.inputField}
+                                placeholder="Enter mobile number"
+                                placeholderTextColor="#9CA3AF"
+                                keyboardType="phone-pad"
+                                value={mobile}
+                                onChangeText={setMobile}
+                            />
+                            <Ionicons name="call-outline" size={20} color="#6B7280" />
+                        </View>
                     </View>
 
                     {/* Use my number checkbox */}
-                    <TouchableOpacity style={styles.checkboxRow} onPress={() => setUseMyMobile(!useMyMobile)}>
-                        <Ionicons
-                            name={useMyMobile ? 'checkbox' : 'square-outline'}
-                            size={20}
-                            color={useMyMobile ? '#22C55E' : '#D1D5DB'}
-                        />
-                        <Text style={styles.checkboxText}>{t('useMyMobile')}</Text>
-                    </TouchableOpacity>
+                    <View style={styles.useMyNumberRow}>
+                        <TouchableOpacity
+                            style={styles.checkboxTouch}
+                            activeOpacity={0.7}
+                            onPress={() => {
+                                setUseMyMobile(!useMyMobile);
+                                if (!useMyMobile) {
+                                    setMobile('9876543210');
+                                } else {
+                                    setMobile('');
+                                }
+                            }}
+                        >
+                            <View style={[styles.checkboxBox, useMyMobile && styles.checkboxBoxActive]}>
+                                {useMyMobile && <Ionicons name="checkmark" size={14} color="#fff" />}
+                            </View>
+                            <Text style={styles.checkboxText}>{t('useMyMobile')}</Text>
+                        </TouchableOpacity>
+                    </View>
 
                     {/* Save as */}
-                    <Text style={styles.saveAsLabel}>{t('saveAsOptional')}</Text>
+                    <Text style={styles.saveAsLabel}>Save as <Text style={styles.saveAsLabelOptional}>(Optional)</Text></Text>
                     <View style={styles.saveAsRow}>
                         {[
                             { label: 'Home', icon: 'home-outline', activeIcon: 'home', key: 'homeLabel' },
                             { label: 'Shop', icon: 'business-outline', activeIcon: 'business', key: 'shopLabel' },
-                            { label: 'Other', icon: 'bookmark-outline', activeIcon: 'bookmark', key: 'otherLabel' },
+                            { label: 'Other', icon: 'heart-outline', activeIcon: 'heart', key: 'otherLabel' },
                         ].map((item) => (
                             <TouchableOpacity
                                 key={item.label}
                                 style={[styles.saveAsBtn, saveAs === item.label && styles.saveAsActive]}
                                 onPress={() => setSaveAs(item.label)}
+                                activeOpacity={0.7}
                             >
                                 <Ionicons
                                     name={(saveAs === item.label ? item.activeIcon : item.icon) as any}
                                     size={18}
-                                    color={saveAs === item.label ? '#22C55E' : '#6B7280'}
+                                    color={saveAs === item.label ? Colors.primary : '#6B7280'}
                                 />
                                 <Text style={[styles.saveAsText, saveAs === item.label && styles.saveAsActiveText]}>
-                                    {t(item.key)}
+                                    {item.label}
                                 </Text>
                             </TouchableOpacity>
                         ))}
                     </View>
-
-                    {/* CTA */}
-                    <TouchableOpacity
-                        style={styles.confirmBtn}
-                        onPress={handleConfirm}
-                    >
-                        <Text style={styles.confirmText}>{t('confirmAndProceed')}</Text>
-                        <Ionicons name="arrow-forward" size={18} color="#fff" />
-                    </TouchableOpacity>
                 </ScrollView>
             </KeyboardAvoidingView>
+
+            {/* Fixed Footer */}
+            <View style={styles.footer}>
+                <TouchableOpacity
+                    style={styles.confirmBtn}
+                    onPress={handleConfirm}
+                    activeOpacity={0.8}
+                >
+                    <Text style={styles.confirmText}>{t('confirmAndProceed')}</Text>
+                    <Ionicons name="arrow-forward" size={20} color="#fff" />
+                </TouchableOpacity>
+            </View>
         </View>
     );
 }
@@ -289,65 +338,136 @@ const styles = StyleSheet.create({
         shadowOpacity: 0.2,
         shadowRadius: 5,
     },
-    addressHeader: {
+
+    // Header Row with Location and Pin
+    locationHeaderRow: {
+        flexDirection: 'row',
+        alignItems: 'flex-start',
+        marginBottom: 8,
+    },
+    pinIconWrapper: {
+        width: 44,
+        height: 44,
+        borderRadius: 22,
+        backgroundColor: '#F0FDF4',
+        alignItems: 'center',
+        justifyContent: 'center',
+        marginRight: 14,
+    },
+    locationContentWrapper: {
+        flex: 1,
+    },
+    titleInputRow: {
         flexDirection: 'row',
         alignItems: 'center',
-        marginBottom: 25,
-        gap: 15,
+        justifyContent: 'space-between',
+        marginBottom: 8,
     },
-    addressInfo: { flex: 1 },
-    mainAddr: { fontSize: 20, fontWeight: '800', color: '#111827', marginBottom: 4 },
-    subAddr: { fontSize: 14, color: '#6B7280', lineHeight: 20 },
+    locationTitleInput: {
+        flex: 1,
+        fontSize: 18,
+        fontWeight: '700',
+        color: '#111827',
+        padding: 0,
+        height: 28,
+    },
     changeBtn: {
         backgroundColor: '#F3F4F6',
-        paddingHorizontal: 14,
-        paddingVertical: 8,
-        borderRadius: 10,
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        borderRadius: 16,
+        marginLeft: 10,
     },
-    changeText: { fontSize: 13, fontWeight: '700', color: '#22C55E' },
-    input: {
-        backgroundColor: '#F9FAFB',
-        paddingHorizontal: 16,
-        paddingVertical: 14,
-        borderRadius: 14,
-        fontSize: 15,
-        color: '#111',
-        borderWidth: 1,
-        borderColor: '#E5E7EB',
-        marginBottom: 16,
+    changeText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#4B5563',
     },
-    inputWrapper: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: '#F9FAFB',
-        borderRadius: 14,
-        borderWidth: 1,
-        borderColor: '#E5E7EB',
-        marginBottom: 16,
-        paddingHorizontal: 16,
+    addressText: {
+        fontSize: 14,
+        color: '#6B7280',
+        lineHeight: 20,
     },
-    inputField: { flex: 1, paddingVertical: 14, fontSize: 15, color: '#111' },
-    inputIcon: { marginLeft: 10 },
-    checkboxRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 10,
-        marginBottom: 25,
+    divider: {
+        height: 1,
+        backgroundColor: '#F3F4F6',
+        marginBottom: 12,
+    },
+
+    // Clean Input Styles
+    inputGroup: {
+        marginBottom: 10,
+    },
+    inputLabel: {
+        fontSize: 13,
+        fontWeight: '600',
+        color: '#374151',
+        marginBottom: 8,
         marginLeft: 4,
     },
-    checkboxText: { fontSize: 14, color: '#4B5563', fontWeight: '500' },
+    inputContainer: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: '#F9FAFB',
+        borderWidth: 1.5,
+        borderColor: '#F3F4F6',
+        borderRadius: 16,
+        paddingHorizontal: 16,
+        height: 48,
+    },
+    inputField: {
+        flex: 1,
+        fontSize: 15,
+        color: '#111827',
+        fontWeight: '500',
+    },
+
+    // Checkbox Style
+    useMyNumberRow: {
+        marginBottom: 16,
+        paddingHorizontal: 4,
+    },
+    checkboxTouch: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+    },
+    checkboxBox: {
+        width: 22,
+        height: 22,
+        borderRadius: 6,
+        borderWidth: 2,
+        borderColor: '#D1D5DB',
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: '#fff',
+    },
+    checkboxBoxActive: {
+        backgroundColor: Colors.primary,
+        borderColor: Colors.primary,
+    },
+    checkboxText: {
+        fontSize: 14,
+        color: '#374151',
+        fontWeight: '600'
+    },
+
+    // Save As Row
     saveAsLabel: {
-        fontSize: 12,
-        fontWeight: '800',
-        color: '#9CA3AF',
-        letterSpacing: 1,
+        fontSize: 14,
+        fontWeight: '700',
+        color: '#111827',
         marginBottom: 12,
         marginLeft: 4,
+    },
+    saveAsLabelOptional: {
+        fontWeight: '400',
+        color: '#9CA3AF',
     },
     saveAsRow: {
         flexDirection: 'row',
         gap: 12,
-        marginBottom: 35,
+        marginBottom: 0,
     },
     saveAsBtn: {
         flex: 1,
@@ -356,31 +476,50 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
         gap: 8,
         backgroundColor: '#F9FAFB',
-        paddingVertical: 12,
-        borderRadius: 12,
-        borderWidth: 1,
-        borderColor: '#E5E7EB',
+        paddingVertical: 14,
+        borderRadius: 16,
+        borderWidth: 1.5,
+        borderColor: '#F3F4F6',
     },
     saveAsActive: {
-        backgroundColor: '#E7F9ED',
-        borderColor: '#22C55E',
+        borderColor: Colors.primary,
+        backgroundColor: '#F0FDF4',
     },
-    saveAsText: { fontSize: 14, fontWeight: '700', color: '#6B7280' },
-    saveAsActiveText: { color: '#22C55E' },
+    saveAsText: {
+        fontSize: 14,
+        fontWeight: '600',
+        color: '#6B7280'
+    },
+    saveAsActiveText: {
+        color: Colors.primary
+    },
+
+    // Confirm Button
+    footer: {
+        paddingHorizontal: 20,
+        paddingTop: 15,
+        paddingBottom: Platform.OS === 'ios' ? 34 : 20,
+        backgroundColor: '#fff',
+        borderTopWidth: 1,
+        borderTopColor: '#F3F4F6',
+    },
     confirmBtn: {
-        backgroundColor: '#22C55E',
+        backgroundColor: Colors.primary,
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
-        gap: 10,
-        paddingVertical: 18,
+        paddingVertical: 16,
         borderRadius: 16,
-        marginBottom: 30,
-        shadowColor: '#22C55E',
+        gap: 8,
+        shadowColor: Colors.primary,
         shadowOffset: { width: 0, height: 4 },
         shadowOpacity: 0.3,
         shadowRadius: 8,
         elevation: 6,
     },
-    confirmText: { color: '#fff', fontSize: 18, fontWeight: '800' },
+    confirmText: {
+        color: '#fff',
+        fontSize: 18,
+        fontWeight: '800'
+    },
 });
