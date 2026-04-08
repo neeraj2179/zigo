@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Location from 'expo-location';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { RECENT_SEARCHES } from '../src/constants/locations';
 import { useTranslation } from 'react-i18next';
 import {
     ActivityIndicator,
@@ -18,14 +19,8 @@ import { Colors } from '../src/constants/Colors';
 import { OlaPlacePrediction, getPlaceDetails, searchPlaces, reverseGeocode } from '../src/services/olaMapsApi';
 import { useBookingStore } from '../src/store/useBookingStore';
 
-// ─── Static recent fallback shown when search is empty ───────────────────────
-const RECENT_LOCATIONS = [
-    { id: '1', name: 'D238, Vipin Garden', address: 'Nawada, New Delhi, Delhi, 110059, India', lat: 28.6107, lng: 77.0547 },
-    { id: '2', name: 'Shop No. 8, Rama Park', address: 'Block A, Rama Park, Uttam Nagar, New Delhi', lat: 28.6211, lng: 77.0465 },
-    { id: '3', name: 'Devi Charitable Dental Hospital', address: '55 Foota Road, Bhagwati Garden Ext, Uttam Nagar', lat: 28.6195, lng: 77.0523 },
-    { id: '4', name: 'K, 113, Anand Kunj', address: 'Ayesha Selection Boutique, Tilak Nagar, Delhi', lat: 28.6401, lng: 77.0947 },
-    { id: '5', name: 'New Mahavir Nagar', address: 'Tilak Nagar, Delhi, 110018, India', lat: 28.6359, lng: 77.0981 },
-];
+// Using shared RECENT_SEARCHES as constant fallback
+const RECENT_LOCATIONS = RECENT_SEARCHES;
 
 export default function LocationSearchScreen() {
     const router = useRouter();
@@ -150,9 +145,6 @@ export default function LocationSearchScreen() {
             </View>
             <View style={styles.resultTextCol}>
                 <View style={styles.resultHeaderRow}>
-                    <Text style={styles.resultName} numberOfLines={1}>
-                        Address label
-                    </Text>
                     <View style={styles.nameBadge}>
                         <Text style={styles.nameBadgeText} numberOfLines={1}>{item.structured_formatting.main_text || 'NAME'}</Text>
                     </View>
@@ -174,9 +166,6 @@ export default function LocationSearchScreen() {
             </View>
             <View style={styles.resultTextCol}>
                 <View style={styles.resultHeaderRow}>
-                    <Text style={styles.resultName} numberOfLines={1}>
-                        Address label
-                    </Text>
                     <View style={styles.nameBadge}>
                         <Text style={styles.nameBadgeText} numberOfLines={1}>{item.name}</Text>
                     </View>

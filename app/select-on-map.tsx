@@ -174,6 +174,13 @@ export default function SelectOnMapScreen() {
         return () => clearTimeout(timer);
     }, [currentLat, currentLng]);
 
+    // -- Auto-detect location on load if missing --
+    useEffect(() => {
+        if (!activeEntry?.location) {
+            handleLocateMe();
+        }
+    }, [activeEntry?.id]);
+
     const onMessage = (event: any) => {
         try {
             const data = JSON.parse(event.nativeEvent.data);

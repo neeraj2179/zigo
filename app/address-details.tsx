@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import * as Location from 'expo-location';
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -36,12 +37,35 @@ export default function AddressDetailsScreen() {
     const [saveAs, setSaveAs] = useState('Home');
     const [resolvedAddress, setResolvedAddress] = useState<{ name: string; address: string } | null>(null);
     const [resolving, setResolving] = useState(false);
+    const [isLocating, setIsLocating] = useState(false);
 
     // ── Determine active location from store ──────────────────────────────────
     const activeEntry =
         addressSheetType === 'pickup'
             ? pickups.find(p => p.id === activeAddressId)
             : drops.find(d => d.id === activeAddressId);
+
+    // -- Auto-detect location on load if missing --
+    useEffect(() => {
+        const autoLocate = async () => {
+            if (!activeEntry?.location) {
+                setIsLocating(true);
+                try {
+                    const { status } = await Location.requestForegroundPermissionsAsync();
+                    if (status === 'granted') {
+                        const location = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+                        setCurrentLat(location.coords.latitude);
+                        setCurrentLng(location.coords.longitude);
+                    }
+                } catch (err) {
+                    console.error('[AddressDetails] auto-locate error:', err);
+                } finally {
+                    setIsLocating(false);
+                }
+            }
+        };
+        autoLocate();
+    }, [activeEntry?.id]);
 
     const [currentLat, setCurrentLat] = useState(activeEntry?.location?.lat ?? DEFAULT_LAT);
     const [currentLng, setCurrentLng] = useState(activeEntry?.location?.lng ?? DEFAULT_LNG);
@@ -143,10 +167,10 @@ export default function AddressDetailsScreen() {
                             <View style={styles.titleInputRow}>
                                 <TextInput
                                     style={styles.locationTitleInput}
-                                    placeholder="Location Tag (e.g. My Home)"
+                                    placeholder="Flat / House / Office No."
                                     placeholderTextColor="#9CA3AF"
-                                    value={locationTag}
-                                    onChangeText={setLocationTag}
+                                    value={house}
+                                    onChangeText={setHouse}
                                 />
                                 <TouchableOpacity style={styles.changeBtn} onPress={() => router.back()}>
                                     <Text style={styles.changeText}>{t('change') || 'Change'}</Text>
@@ -162,22 +186,7 @@ export default function AddressDetailsScreen() {
                     {/* Divider */}
                     <View style={styles.divider} />
 
-                    {/* House / Apartment details */}
-                    <View style={styles.inputGroup}>
-                        <Text style={styles.inputLabel}>
-                            {t('houseDetailsLabel')}
-                        </Text>
-                        <View style={styles.inputContainer}>
-                            <TextInput
-                                style={styles.inputField}
-                                placeholder={t('houseDetailsPlaceholder')}
-                                placeholderTextColor="#9CA3AF"
-                                value={house}
-                                onChangeText={setHouse}
-                            />
-                            <Ionicons name="home-outline" size={20} color="#6B7280" />
-                        </View>
-                    </View>
+
 
                     {/* Sender / Receiver name */}
                     <View style={styles.inputGroup}>

@@ -182,8 +182,8 @@ export default function SelectVehicleScreen() {
     // The sheet slides between two positions:
     //   COLLAPSED_TOP = 55% from top (map gets top 55%)
     //   EXPANDED_TOP  = 8% from top  (sheet covers most of screen)
-    const COLLAPSED_TOP = SCREEN_HEIGHT * 0.55;
-    const EXPANDED_TOP = SCREEN_HEIGHT * 0.08;
+    const COLLAPSED_TOP = SCREEN_HEIGHT * 0.3;
+    const EXPANDED_TOP = Platform.OS === 'ios' ? 44 : 20;
 
     const sheetTop = useSharedValue(COLLAPSED_TOP);
     const savedSheetTop = useSharedValue(COLLAPSED_TOP);
@@ -221,7 +221,7 @@ export default function SelectVehicleScreen() {
                 <RoutePreviewMap
                     pickups={pickups}
                     drops={drops}
-                    sheetCoverage={0.45}
+                    sheetCoverage={0.7}
                 />
             </View>
 

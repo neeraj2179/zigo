@@ -15,6 +15,7 @@ import { Colors } from '../src/constants/Colors';
 import LocationCard from '../src/features/booking/components/LocationCard';
 import { useBookingStore } from '../src/store/useBookingStore';
 import { reverseGeocode } from '../src/services/olaMapsApi';
+import { RECENT_SEARCHES } from '../src/constants/locations';
 
 export default function RoutePlannerScreen() {
     const router = useRouter();
@@ -23,19 +24,30 @@ export default function RoutePlannerScreen() {
         pickups, 
         drops, 
         setAddressSheetType, 
-        setActiveAddressId, 
+        setActiveAddressId,
         addPickup, 
         addDrop,
         removeDrop,
         setPickups,
+        setDrops,
     } = useBookingStore();
+
+    const [isAutoLocating, setIsAutoLocating] = useState(false);
 
     useEffect(() => {
         const fetchCurrentLocationForPickup = async () => {
-            if (pickups.length > 0 && pickups[0].location === null) {
+            // Only auto-locate if it's the first time (p1 has no location)
+            if (!isAutoLocating && pickups.length > 0 && pickups[0].id === 'p1' && pickups[0].location === null) {
+                setIsAutoLocating(true);
                 try {
-                    const { status } = await Location.requestForegroundPermissionsAsync();
-                    if (status === 'granted') {
+                    const { status } = await Location.getForegroundPermissionsAsync();
+                    let finalStatus = status;
+                    if (status !== 'granted') {
+                        const { status: reqStatus } = await Location.requestForegroundPermissionsAsync();
+                        finalStatus = reqStatus;
+                    }
+                    
+                    if (finalStatus === 'granted') {
                         const location = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
                         const result = await reverseGeocode(location.coords.latitude, location.coords.longitude);
                         if (result) {
@@ -54,12 +66,14 @@ export default function RoutePlannerScreen() {
                     }
                 } catch (e) {
                     console.log('Error auto-fetching location:', e);
+                } finally {
+                    setIsAutoLocating(false);
                 }
             }
         };
 
         fetchCurrentLocationForPickup();
-    }, []);
+    }, [pickups]);
 
     const handleLocationPress = (id: string, type: 'pickup' | 'drop') => {
         setAddressSheetType(type);
@@ -191,14 +205,23 @@ export default function RoutePlannerScreen() {
                 <View style={styles.recentsSection}>
                     <Text style={styles.recentsTitle}>Recent Search</Text>
                     
-                    {[1, 2, 3].map((item) => (
-                        <TouchableOpacity key={item} style={styles.recentItem}>
+                    {RECENT_SEARCHES.map((item) => (
+                        <TouchableOpacity key={item.id} style={styles.recentItem} onPress={() => {
+                            // Example: handle quick select from recent
+                            const loc = { name: item.name, address: item.address, lat: item.lat, lng: item.lng };
+                            setDrops(prev => {
+                                const newDrops = [...prev];
+                                const lastIdx = newDrops.length - 1;
+                                newDrops[lastIdx] = { ...newDrops[lastIdx], location: loc };
+                                return newDrops;
+                            });
+                        }}>
                             <View style={styles.recentIcon}>
                                 <Ionicons name="time-outline" size={18} color="#6B7280" />
                             </View>
                             <View style={styles.recentTextCol}>
-                                <Text style={styles.recentName}>Address label {item}</Text>
-                                <Text style={styles.recentSub} numberOfLines={1}>Detailed address...</Text>
+                                <Text style={styles.recentName}>{item.name}</Text>
+                                <Text style={styles.recentSub} numberOfLines={1}>{item.address}</Text>
                             </View>
                             <TouchableOpacity style={styles.saveIconBtn}>
                                 <Ionicons name="heart-outline" size={20} color="#6B7280" />
