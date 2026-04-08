@@ -25,7 +25,7 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 
 import { Colors } from '../src/constants/Colors';
 import { useBookingStore } from '../src/store/useBookingStore';
-import RoutePreviewMap, { RoutePreviewMapRef } from '../src/components/RoutePreviewMap';
+import RoutePreviewMap from '../src/components/RoutePreviewMap';
 import GoodsDetailSheet from '../src/components/GoodsDetailSheet';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -50,7 +50,6 @@ export default function SelectVehicleScreen() {
     const [selectedId, setSelectedId] = useState('5');
     const [isGoodsSheetVisible, setGoodsSheetVisible] = useState(false);
     const [isSharingEnabled, setSharingEnabled] = useState(false);
-    const mapRef = useRef<RoutePreviewMapRef>(null);
 
     // Collapsible category state - 2 Wheeler open by default
     const [expandedCategories, setExpandedCategories] = useState<Record<CategoryKey, boolean>>({
@@ -220,7 +219,6 @@ export default function SelectVehicleScreen() {
             {/* 1. Map Layer */}
             <View style={styles.mapFrame} pointerEvents="auto">
                 <RoutePreviewMap
-                    ref={mapRef}
                     pickups={pickups}
                     drops={drops}
                     sheetCoverage={0.45}
@@ -235,16 +233,6 @@ export default function SelectVehicleScreen() {
                 <Text style={styles.headerTitle}>{t('selectVehicle')}</Text>
                 <View style={{ width: 44 }} />
             </View>
-
-            {/* Fit Route button — sits just above the sheet, always visible */}
-            <TouchableOpacity
-                style={styles.fitRouteBtn}
-                onPress={() => mapRef.current?.fitRoute()}
-                activeOpacity={0.85}
-            >
-                <Ionicons name="locate" size={15} color="#fff" />
-                <Text style={styles.fitRouteBtnText}>View Route</Text>
-            </TouchableOpacity>
 
             {/* 3. Bottom Sheet - positioned directly, no full-screen overlay */}
             <Animated.View style={[styles.customSheet, sheetAnimatedStyle]}>
@@ -328,30 +316,6 @@ const styles = StyleSheet.create({
         ...StyleSheet.absoluteFillObject,
         backgroundColor: '#E8EAED',
         zIndex: 0,
-    },
-    fitRouteBtn: {
-        position: 'absolute',
-        // sit just above the collapsed sheet top edge
-        bottom: SCREEN_HEIGHT * 0.45 + 16,
-        right: 16,
-        backgroundColor: Colors.primary,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 6,
-        paddingHorizontal: 14,
-        paddingVertical: 8,
-        borderRadius: 20,
-        zIndex: 15,
-        elevation: 6,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.2,
-        shadowRadius: 4,
-    },
-    fitRouteBtnText: {
-        color: '#fff',
-        fontSize: 12,
-        fontWeight: '700',
     },
     customSheet: {
         position: 'absolute',

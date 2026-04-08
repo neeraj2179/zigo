@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, forwardRef, useImperativeHandle } from 'react';
+import React, { useMemo, useRef } from 'react';
 import { StyleSheet, View, ActivityIndicator, Platform } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { OLA_MAPS_API_KEY } from '../constants/mapConfig';
@@ -14,22 +14,8 @@ interface Props {
   sheetCoverage?: number;
 }
 
-export interface RoutePreviewMapRef {
-  fitRoute: () => void;
-}
-
-const RoutePreviewMap = forwardRef<RoutePreviewMapRef, Props>(
-  function RoutePreviewMap({ pickups, drops, sheetCoverage = 0.45 }, ref) {
+export default function RoutePreviewMap({ pickups, drops, sheetCoverage = 0.45 }: Props) {
     const webViewRef = useRef<WebView>(null);
-
-    // Expose fitRoute() to parent via ref
-    useImperativeHandle(ref, () => ({
-      fitRoute: () => {
-        webViewRef.current?.injectJavaScript(
-          `(function(){ try{ if(typeof window._fitRoute==='function') window._fitRoute(); } catch(e){} })(); true;`
-        );
-      },
-    }));
 
     const pickupPoints = useMemo(() =>
       pickups.filter(p => p.location).map(p => ({
@@ -283,10 +269,7 @@ const RoutePreviewMap = forwardRef<RoutePreviewMapRef, Props>(
         />
       </View>
     );
-  }
-);
-
-export default RoutePreviewMap;
+}
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#e8eaed', overflow: 'hidden' },
