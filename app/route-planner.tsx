@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import * as Location from 'expo-location';
 import { useTranslation } from 'react-i18next';
 import {
     ScrollView,
@@ -13,7 +14,7 @@ import {
 import { Colors } from '../src/constants/Colors';
 import LocationCard from '../src/features/booking/components/LocationCard';
 import { useBookingStore } from '../src/store/useBookingStore';
-import GoodsDetailSheet from '../src/components/GoodsDetailSheet';
+import { reverseGeocode } from '../src/services/olaMapsApi';
 
 export default function RoutePlannerScreen() {
     const router = useRouter();
@@ -26,10 +27,39 @@ export default function RoutePlannerScreen() {
         activeAddressId,
         addPickup, 
         addDrop,
-        setGoods 
+        setPickups,
     } = useBookingStore();
 
-    const [isGoodsSheetVisible, setGoodsSheetVisible] = useState(false);
+    useEffect(() => {
+        const fetchCurrentLocationForPickup = async () => {
+            if (pickups.length > 0 && pickups[0].location === null) {
+                try {
+                    const { status } = await Location.requestForegroundPermissionsAsync();
+                    if (status === 'granted') {
+                        const location = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+                        const result = await reverseGeocode(location.coords.latitude, location.coords.longitude);
+                        if (result) {
+                            const newPickups = [...pickups];
+                            newPickups[0] = {
+                                ...newPickups[0],
+                                location: {
+                                    name: result.name || 'Current Location',
+                                    address: result.address,
+                                    lat: location.coords.latitude,
+                                    lng: location.coords.longitude,
+                                }
+                            };
+                            setPickups(newPickups);
+                        }
+                    }
+                } catch (e) {
+                    console.log('Error auto-fetching location:', e);
+                }
+            }
+        };
+
+        fetchCurrentLocationForPickup();
+    }, []);
 
     const handleLocationPress = (id: string, type: 'pickup' | 'drop') => {
         setAddressSheetType(type);
@@ -47,14 +77,7 @@ export default function RoutePlannerScreen() {
             return;
         }
 
-        setGoodsSheetVisible(true);
-    };
-
-    const handleGoodsConfirm = (data: any) => {
-        setGoods(data);
-        setGoodsSheetVisible(false);
-        // Navigate after short delay for sheet animation
-        setTimeout(() => router.push('/select-vehicle'), 300);
+        router.push('/select-vehicle');
     };
 
     return (
@@ -145,13 +168,6 @@ export default function RoutePlannerScreen() {
                 </TouchableOpacity>
             </View>
 
-            <GoodsDetailSheet
-                visible={isGoodsSheetVisible}
-                pickups={pickups.filter(p => p.location !== null)}
-                drops={drops.filter(d => d.location !== null)}
-                onConfirm={handleGoodsConfirm}
-                onClose={() => setGoodsSheetVisible(false)}
-            />
         </View>
     );
 }

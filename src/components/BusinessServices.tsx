@@ -8,15 +8,17 @@ import buisness3 from '../../assets/business3.png';
 const SERVICES = [
     { id: 1, title: 'instantDelivery', icon: buisness1 },
     { id: 2, title: 'scheduleDelivery', icon: buisness2 },
-    { id: 3, title: 'scheduleDelivery', icon: buisness3 },
-    { id: 4, title: 'sharingDelivery', icon: buisness3 },
+    { id: 3, title: 'poolingDelivery', icon: buisness3 },
+    { id: 4, title: 'sharingDelivery', icon: buisness1 },
+    { id: 5, title: 'storeDelivery', icon: buisness2 },
+    { id: 6, title: 'multiDelivery', icon: buisness3 },
 ];
 
 export default function BusinessServices() {
     const { t } = useTranslation();
     return (
         <View style={styles.container}>
-            <Text style={styles.title}>{t('businessServices')}</Text>
+            <Text style={styles.title}>{t('valueAddedServices')}</Text>
 
             <View style={styles.grid}>
                 {SERVICES.map((item) => (
@@ -54,36 +56,34 @@ const styles = StyleSheet.create({
         justifyContent: 'space-between',
     },
     card: {
-        width: '48%',
+        width: '31%',
         backgroundColor: '#fff',
-        borderRadius: 15,
-        padding: 15,
-        borderWidth: 1,
-        borderColor: '#047D24',
+        borderRadius: 12,
+        padding: 5,
         marginBottom: 15,
         alignItems: 'center',
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.05,
-        shadowRadius: 5,
-        elevation: 2,
     },
     iconWrap: {
-        width: 80,
-        height: 80,
+        width: '100%',
+        aspectRatio: 1,
+        backgroundColor: '#F8F9FA',
+        borderRadius: 12,
         justifyContent: 'center',
         alignItems: 'center',
-        marginBottom: 10,
+        marginBottom: 8,
+        borderWidth: 1,
+        borderColor: '#eee',
     },
     icon: {
-        width: 70,
-        height: 70,
+        width: '70%',
+        height: '70%',
         resizeMode: 'contain',
     },
     label: {
-        fontSize: 14,
-        fontWeight: '800',
-        color: '#000',
+        fontSize: 10,
+        fontWeight: '900',
+        color: '#444',
         textAlign: 'center',
+        paddingHorizontal: 2,
     }
 });

@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter, useLocalSearchParams } from 'expo-router';
+import * as Location from 'expo-location';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -44,6 +45,10 @@ export default function SelectOnMapScreen() {
     const [currentLng, setCurrentLng] = useState(activeEntry?.location?.lng ?? DEFAULT_LNG);
     const [resolvedAddress, setResolvedAddress] = useState<{ name: string; address: string } | null>(null);
     const [resolving, setResolving] = useState(false);
+    const [isLocating, setIsLocating] = useState(false);
+
+    // Store initial coordinates to avoid WebView reload on every move
+    const initialCoords = useRef({ lat: currentLat, lng: currentLng });
 
     // Initial HTML for Ola Maps, now taking the injected SDK script
     const initialHtmlContent = useMemo(() => {
@@ -99,10 +104,10 @@ export default function SelectOnMapScreen() {
                   window.ReactNativeWebView.postMessage(JSON.stringify({type:'LOG', message:'Initializing Map with injected SDK...'}));
                   const OlaMapsClass = sdk.OlaMaps || sdk;
                   const olaMaps = new OlaMapsClass({ apiKey: '${OLA_MAPS_API_KEY}' });
-                  map = olaMaps.init({
+                   map = olaMaps.init({
                     container: 'map',
                     style: "https://api.olamaps.io/tiles/vector/v1/styles/default-light-standard/style.json?api_key=${OLA_MAPS_API_KEY}",
-                    center: [${currentLng}, ${currentLat}],
+                    center: [${initialCoords.current.lng}, ${initialCoords.current.lat}],
                     zoom: 16
                   });
 
@@ -122,6 +127,17 @@ export default function SelectOnMapScreen() {
                       lng: center.lng
                     }));
                   });
+
+                  // Listen for centering requests
+                  window.addEventListener('message', (event) => {
+                    try {
+                      const data = JSON.parse(event.data);
+                      if (data.type === 'SET_CENTER' && map) {
+                        map.jumpTo({ center: [data.lng, data.lat], zoom: 16 });
+                      }
+                    } catch (e) {}
+                  });
+
                 } catch (err) {
                   window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'ERROR', message: 'Crash: ' + err.message }));
                 }
@@ -136,7 +152,7 @@ export default function SelectOnMapScreen() {
           </body>
         </html>
     `;
-    }, [currentLat, currentLng]);
+    }, []); // Empty dependency to keep the WebView stable
 
     // Reverse geocode when coordinates change
     useEffect(() => {
@@ -173,6 +189,33 @@ export default function SelectOnMapScreen() {
             }
         } catch (e) {
             console.error('WebView message error:', e);
+        }
+    };
+
+    const handleLocateMe = async () => {
+        setIsLocating(true);
+        try {
+            const { status } = await Location.requestForegroundPermissionsAsync();
+            if (status !== 'granted') {
+                alert('Permission denied');
+                return;
+            }
+
+            const location = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+            const { latitude, longitude } = location.coords;
+            
+            setCurrentLat(latitude);
+            setCurrentLng(longitude);
+            
+            webViewRef.current?.postMessage(JSON.stringify({
+                type: 'SET_CENTER',
+                lat: latitude,
+                lng: longitude
+            }));
+        } catch (err) {
+            console.error('Locate me error:', err);
+        } finally {
+            setIsLocating(false);
         }
     };
 
@@ -236,6 +279,19 @@ export default function SelectOnMapScreen() {
                     <View style={{ width: 44 }} /> 
                 </View>
             </SafeAreaView>
+
+            {/* Locate Me Button */}
+            <TouchableOpacity 
+                style={styles.locateBtn} 
+                onPress={handleLocateMe}
+                disabled={isLocating}
+            >
+                {isLocating ? (
+                    <ActivityIndicator size="small" color={Colors.primary} />
+                ) : (
+                    <Ionicons name="locate" size={24} color={Colors.primary} />
+                )}
+            </TouchableOpacity>
 
             {/* Bottom Card */}
             <View style={styles.bottomCard}>
@@ -318,6 +374,23 @@ const styles = StyleSheet.create({
         fontSize: 18,
         fontWeight: '700',
         color: '#111',
+    },
+    locateBtn: {
+        position: 'absolute',
+        bottom: 230,
+        right: 20,
+        width: 50,
+        height: 50,
+        borderRadius: 25,
+        backgroundColor: '#fff',
+        justifyContent: 'center',
+        alignItems: 'center',
+        elevation: 10,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.15,
+        shadowRadius: 8,
+        zIndex: 100,
     },
     bottomCard: {
         position: 'absolute',

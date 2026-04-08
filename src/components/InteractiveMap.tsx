@@ -128,7 +128,6 @@ export default function InteractiveMap({ lat, lng, onLocationChange }: Props) {
             baseUrl: 'https://api.olamaps.io'
         }}
         onMessage={onMessage}
-        scrollEnabled={false}
         javaScriptEnabled={true}
         domStorageEnabled={true}
         style={styles.map}

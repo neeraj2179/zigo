@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import * as Location from 'expo-location';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -13,7 +14,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { OlaPlacePrediction, getPlaceDetails, searchPlaces } from '../src/services/olaMapsApi';
+import { OlaPlacePrediction, getPlaceDetails, searchPlaces, reverseGeocode } from '../src/services/olaMapsApi';
 import { useBookingStore } from '../src/store/useBookingStore';
 
 // ─── Static recent fallback shown when search is empty ───────────────────────
@@ -35,6 +36,7 @@ export default function LocationSearchScreen() {
     const [search, setSearch] = useState('');
     const [results, setResults] = useState<OlaPlacePrediction[]>([]);
     const [loading, setLoading] = useState(false);
+    const [locating, setLocating] = useState(false);
     const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     const isPickup = locationType === 'pickup';
@@ -55,6 +57,43 @@ export default function LocationSearchScreen() {
 
         return () => { if (debounceRef.current) clearTimeout(debounceRef.current); };
     }, [search]);
+
+    const handleCurrentLocation = async () => {
+        setLocating(true);
+        try {
+            const { status } = await Location.requestForegroundPermissionsAsync();
+            if (status !== 'granted') {
+                alert('Permission to access location was denied');
+                return;
+            }
+
+            const location = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+            const result = await reverseGeocode(location.coords.latitude, location.coords.longitude);
+
+            if (result) {
+                const loc = {
+                    name: result.name,
+                    address: result.address,
+                    lat: location.coords.latitude,
+                    lng: location.coords.longitude,
+                };
+
+                if (locationType === 'pickup') {
+                    setPickups(pickups.map(p => p.id === locationId ? { ...p, location: loc } : p));
+                } else {
+                    setDrops(drops.map(d => d.id === locationId ? { ...d, location: loc } : d));
+                }
+                router.replace('/address-details');
+            } else {
+                alert('Could not resolve your current location. Please try selecting on map.');
+            }
+        } catch (err) {
+            console.error('Error fetching current location:', err);
+            alert('Failed to get current location');
+        } finally {
+            setLocating(false);
+        }
+    };
 
     // ── Save selected place into booking store ────────────────────────────────
     const handleSelectPrediction = useCallback(async (item: OlaPlacePrediction) => {
@@ -180,6 +219,17 @@ export default function LocationSearchScreen() {
                             <Ionicons name="map-outline" size={16} color="#22C55E" />
                         </View>
                         <Text style={styles.actionText}>{t('selectOnMap')}</Text>
+                    </TouchableOpacity>
+                    <View style={styles.vDivider} />
+                    <TouchableOpacity style={styles.actionBtn} onPress={handleCurrentLocation} disabled={locating}>
+                        <View style={styles.actionIconBg}>
+                            {locating ? (
+                                <ActivityIndicator size="small" color="#22C55E" />
+                            ) : (
+                                <Ionicons name="location-outline" size={16} color="#22C55E" />
+                            )}
+                        </View>
+                        <Text style={styles.actionText}>{t('currentLocation')}</Text>
                     </TouchableOpacity>
                     <View style={styles.vDivider} />
                     <TouchableOpacity style={styles.actionBtn} onPress={() => router.push('/saved-addresses')}>
