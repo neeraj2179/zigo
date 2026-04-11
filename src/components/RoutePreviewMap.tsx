@@ -161,12 +161,22 @@ export default function RoutePreviewMap({ pickups, drops, sheetCoverage = 0.45 }
 
     log('easeTo center=['+centerLng.toFixed(5)+','+adjustedLat.toFixed(5)+'] zoom='+zoom.toFixed(2));
 
-    _map.easeTo({
-      center: [centerLng, adjustedLat],
-      zoom: zoom,
-      duration: 700
+      _map.easeTo({
+        center: [centerLng, adjustedLat],
+        zoom: zoom,
+        duration: 700
+      });
+    };
+
+    window.addEventListener('message', function(e) {
+      try {
+        var data = JSON.parse(e.data);
+        if (data.type === 'SET_SHEET_COVERAGE') {
+          SHEET = data.coverage;
+          window._fitRoute();
+        }
+      } catch (err) {}
     });
-  };
 
 
   var retries=0;
@@ -235,6 +245,16 @@ export default function RoutePreviewMap({ pickups, drops, sheetCoverage = 0.45 }
 </body>
 </html>`;
     }, [pickupPoints, dropPoints, allPoints, sheetCoverage]);
+
+  // -- Sync sheetCoverage changes from parent to WebView --
+  React.useEffect(() => {
+    if (webViewRef.current) {
+      webViewRef.current.postMessage(JSON.stringify({
+        type: 'SET_SHEET_COVERAGE',
+        coverage: sheetCoverage
+      }));
+    }
+  }, [sheetCoverage]);
 
     const onMessage = (event: any) => {
       try {

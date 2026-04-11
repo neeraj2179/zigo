@@ -1,32 +1,32 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import React, { useState, useCallback, useRef } from 'react';
+import React, { useState, useCallback, useRef, useMemo, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
     Alert,
     Dimensions,
     Platform,
-    ScrollView,
     StyleSheet,
     Switch,
     Text,
     TouchableOpacity,
     View,
+    BackHandler,
 } from 'react-native';
 import Animated, {
-    useSharedValue,
-    useAnimatedStyle,
-    withSpring,
-    FadeInDown,
+    FadeOut,
     Layout,
-    runOnJS,
+    SlideInRight,
+    SlideInLeft,
+    SlideOutRight,
+    SlideOutLeft,
 } from 'react-native-reanimated';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import BottomSheet, { BottomSheetView, BottomSheetScrollView } from '@gorhom/bottom-sheet';
 
 import { Colors } from '../src/constants/Colors';
 import { useBookingStore } from '../src/store/useBookingStore';
 import RoutePreviewMap from '../src/components/RoutePreviewMap';
-import GoodsDetailSheet from '../src/components/GoodsDetailSheet';
+import DefaultGoodsSummary from '../src/components/DefaultGoodsSummary';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -42,16 +42,23 @@ const VEHICLES = [
 ];
 
 type CategoryKey = '2 Wheeler' | '3 Wheeler' | 'Trucks';
+type FlowStep = 'VEHICLE' | 'GOODS_REVIEW';
 
 export default function SelectVehicleScreen() {
     const router = useRouter();
     const { t } = useTranslation();
-    const { pickups, drops, setGoods } = useBookingStore();
+    const { pickups, drops, setSelectedVehicle, setGoods, isSharedRoute, setIsSharedRoute } = useBookingStore();
+    
+    // Step state
+    const [currentStep, setCurrentStep] = useState<FlowStep>('VEHICLE');
     const [selectedId, setSelectedId] = useState('5');
-    const [isGoodsSheetVisible, setGoodsSheetVisible] = useState(false);
-    const [isSharingEnabled, setSharingEnabled] = useState(false);
+    const [currentCoverage, setCurrentCoverage] = useState(0.45);
 
-    // Collapsible category state - 2 Wheeler open by default
+    const bottomSheetRef = useRef<BottomSheet>(null);
+    const scrollViewRef = useRef<any>(null); // Ref for scrolling to top
+    const snapPoints = useMemo(() => ['55%', '90%'], []);
+
+    // Collapsible category state
     const [expandedCategories, setExpandedCategories] = useState<Record<CategoryKey, boolean>>({
         '2 Wheeler': true,
         '3 Wheeler': false,
@@ -60,9 +67,19 @@ export default function SelectVehicleScreen() {
 
     const selectedVehicle = VEHICLES.find(v => v.id === selectedId) || VEHICLES[0];
 
-    const getVehicleNameKey = (id: string) => {
-        return id === '1' ? 'twoWheeler' : id === '2' ? 'scooter' : id === '3' ? 'mini3W' : id === '4' ? 'eLoader' : id === '5' ? 'tataAce' : id === '6' ? 'truck10ft' : 'truck14ft';
-    };
+    // Handle Hardware Back Button
+    useEffect(() => {
+        const backAction = () => {
+            if (currentStep === 'GOODS_REVIEW') {
+                handleBackToVehicles();
+                return true;
+            }
+            return false;
+        };
+
+        const backHandler = BackHandler.addEventListener('hardwareBackPress', backAction);
+        return () => backHandler.remove();
+    }, [currentStep]);
 
     const toggleCategory = useCallback((category: CategoryKey) => {
         setExpandedCategories(prev => ({
@@ -71,58 +88,51 @@ export default function SelectVehicleScreen() {
         }));
     }, []);
 
-    const handleBookNow = () => {
-        setGoodsSheetVisible(true);
+    const handleBackToVehicles = () => {
+        scrollViewRef.current?.scrollTo({ y: 0, animated: false });
+        setCurrentStep('VEHICLE');
     };
 
-    const handleGoodsConfirm = (data: any) => {
-        setGoods(data);
-        setGoodsSheetVisible(false);
-        Alert.alert(t('bookingProcessed'), t('bookingSuccessMessage'));
-        router.replace('/home');
+    const handleSelectVehicle = (id: string) => {
+        setSelectedId(id);
+        // Instant scroll to top to avoid seeing the jump during animation
+        scrollViewRef.current?.scrollTo({ y: 0, animated: false });
+        setCurrentStep('GOODS_REVIEW');
+        // Expand sheet to show the details clearly
+        bottomSheetRef.current?.snapToIndex(1);
     };
 
-    const renderFeaturedVehicle = (item: typeof VEHICLES[0]) => {
-        const isSelected = selectedId === item.id;
-        return (
-            <TouchableOpacity
-                key={item.id}
-                style={[styles.featuredCard, isSelected && styles.selectedFeatured]}
-                onPress={() => setSelectedId(item.id)}
-                activeOpacity={0.9}
-            >
-                <View style={styles.featuredBody}>
-                    <View style={styles.featuredInfo}>
-                        <View style={styles.nameRow}>
-                            <Text style={styles.featuredName}>{item.name}</Text>
-                            <Ionicons name="information-circle-outline" size={18} color="#9CA3AF" />
-                        </View>
-                        <Text style={styles.featuredSub}>
-                            {item.weight} • {item.time}
-                        </Text>
-                    </View>
-                    <View style={styles.featuredVisual}>
-                        <View style={styles.featuredIconBox}>
-                            <Ionicons name={item.icon} size={40} color={Colors.primary} />
-                        </View>
-                        <Text style={styles.featuredPrice}>{item.price}</Text>
-                    </View>
-                </View>
-            </TouchableOpacity>
-        );
+    const handleFinalBooking = () => {
+        // 1. Set values in store
+        setSelectedVehicle(selectedVehicle);
+        const defaultGoods = [{
+            categoryId: '1',
+            packageType: 'Box/Carton',
+            quantity: '1',
+            value: '< ₹5000',
+            weight: selectedVehicle.weight || '20 kg'
+        }];
+        setGoods(defaultGoods);
+
+        // 2. Go to Review
+        router.push('/review-booking');
     };
+
+    const handleSheetChange = useCallback((index: number) => {
+        if (index === 0) setCurrentCoverage(0.45);
+        if (index === 1) setCurrentCoverage(0.1);
+    }, []);
 
     const renderVehicleItem = (item: typeof VEHICLES[0]) => {
         const isSelected = selectedId === item.id;
         return (
             <Animated.View
                 key={item.id}
-                entering={FadeInDown.duration(200)}
-                layout={Layout.springify()}
+                layout={Layout.springify().damping(20).stiffness(150)}
             >
                 <TouchableOpacity
                     style={[styles.vehicleRow, isSelected && styles.selectedRow]}
-                    onPress={() => setSelectedId(item.id)}
+                    onPress={() => handleSelectVehicle(item.id)}
                     activeOpacity={0.7}
                 >
                     <View style={styles.vehicleIconWrap}>
@@ -147,7 +157,7 @@ export default function SelectVehicleScreen() {
                         )}
                         <View style={styles.priceWithIcon}>
                             <Text style={[styles.vehiclePrice, isSelected && styles.selectedPrice]}>{item.price}</Text>
-                            <Ionicons name={isSelected ? "chevron-up" : "chevron-down"} size={16} color="#9CA3AF" />
+                            <Ionicons name="chevron-forward" size={16} color="#9CA3AF" />
                         </View>
                     </View>
                 </TouchableOpacity>
@@ -178,134 +188,187 @@ export default function SelectVehicleScreen() {
         );
     };
 
-    // -- Bottom Sheet Animation --
-    // The sheet slides between two positions:
-    //   COLLAPSED_TOP = 55% from top (map gets top 55%)
-    //   EXPANDED_TOP  = 8% from top  (sheet covers most of screen)
-    const COLLAPSED_TOP = SCREEN_HEIGHT * 0.3;
-    const EXPANDED_TOP = Platform.OS === 'ios' ? 44 : 20;
-
-    const sheetTop = useSharedValue(COLLAPSED_TOP);
-    const savedSheetTop = useSharedValue(COLLAPSED_TOP);
-
-    const sheetAnimatedStyle = useAnimatedStyle(() => ({
-        top: sheetTop.value,
-    }));
-
-    const panGesture = Gesture.Pan()
-        .onStart(() => {
-            savedSheetTop.value = sheetTop.value;
-        })
-        .onUpdate((e) => {
-            'worklet';
-            let next = savedSheetTop.value + e.translationY;
-            // Clamp between expanded and collapsed
-            if (next < EXPANDED_TOP) next = EXPANDED_TOP;
-            if (next > COLLAPSED_TOP) next = COLLAPSED_TOP;
-            sheetTop.value = next;
-        })
-        .onEnd((e) => {
-            'worklet';
-            const mid = (EXPANDED_TOP + COLLAPSED_TOP) / 2;
-            if (e.velocityY > 500 || sheetTop.value > mid) {
-                sheetTop.value = withSpring(COLLAPSED_TOP, { damping: 20, stiffness: 150 });
-            } else {
-                sheetTop.value = withSpring(EXPANDED_TOP, { damping: 20, stiffness: 150 });
-            }
-        });
-
     return (
         <View style={styles.container}>
             {/* 1. Map Layer */}
-            <View style={styles.mapFrame} pointerEvents="auto">
+            <View style={styles.mapFrame}>
                 <RoutePreviewMap
                     pickups={pickups}
                     drops={drops}
-                    sheetCoverage={0.7}
+                    sheetCoverage={currentCoverage}
                 />
             </View>
 
             {/* 2. Floating Header */}
             <View style={styles.header} pointerEvents="box-none">
-                <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
+                <TouchableOpacity 
+                    onPress={() => currentStep === 'GOODS_REVIEW' ? handleBackToVehicles() : router.back()} 
+                    style={styles.backBtn}
+                >
                     <Ionicons name="arrow-back" size={24} color="#111" />
                 </TouchableOpacity>
-                <Text style={styles.headerTitle}>{t('selectVehicle')}</Text>
+                <Text style={styles.headerTitle}>
+                    {currentStep === 'VEHICLE' ? t('selectVehicle') : 'Confirm Goods'}
+                </Text>
                 <View style={{ width: 44 }} />
             </View>
 
-            {/* 3. Bottom Sheet - positioned directly, no full-screen overlay */}
-            <Animated.View style={[styles.customSheet, sheetAnimatedStyle]}>
-                {/* Drag Handle */}
-                <GestureDetector gesture={panGesture}>
-                    <Animated.View style={styles.handleContainer}>
-                        <View style={styles.handleIndicator} />
-                    </Animated.View>
-                </GestureDetector>
-
-                <ScrollView
+            {/* 3. Bottom Sheet */}
+            <BottomSheet
+                ref={bottomSheetRef}
+                index={0}
+                snapPoints={snapPoints}
+                onChange={handleSheetChange}
+                backgroundStyle={styles.sheetBackground}
+                handleIndicatorStyle={styles.handleIndicator}
+            >
+                <BottomSheetScrollView
+                    ref={scrollViewRef}
                     style={styles.sheetInner}
                     contentContainerStyle={styles.content}
                     showsVerticalScrollIndicator={false}
-                    nestedScrollEnabled={true}
                 >
-                    <Text style={styles.sectionLabel}>{t('recommended')}</Text>
-                    {renderFeaturedVehicle(VEHICLES.find(v => v.isRecommended)!)}
+                    <Animated.View 
+                        layout={Layout.springify().mass(0.8).damping(18)} 
+                        style={{ flex: 1 }}
+                    >
+                        {currentStep === 'VEHICLE' ? (
+                            <Animated.View 
+                                key="vehicle-step" 
+                                entering={SlideInLeft.duration(300)} 
+                                exiting={SlideOutLeft.duration(200)}
+                            >
+                                <Text style={[styles.sectionLabel, { marginTop: 0 }]}>{t('recommended')}</Text>
+                                
+                                <TouchableOpacity
+                                    style={[styles.featuredCard, selectedId === '5' && styles.selectedFeatured]}
+                                    onPress={() => handleSelectVehicle('5')}
+                                    activeOpacity={0.9}
+                                >
+                                    <View style={styles.featuredBody}>
+                                        <View style={styles.featuredInfo}>
+                                            <View style={styles.nameRow}>
+                                                <Text style={styles.featuredName}>Tata Ace</Text>
+                                                <Ionicons name="information-circle-outline" size={18} color="#9CA3AF" />
+                                            </View>
+                                            <Text style={styles.featuredSub}>750 Kg • 9 mins</Text>
+                                        </View>
+                                        <View style={styles.featuredVisual}>
+                                            <View style={styles.featuredIconBox}>
+                                                <Ionicons name="car-outline" size={40} color={selectedId === '5' ? Colors.primary : "#374151"} />
+                                            </View>
+                                            <Text style={styles.featuredPrice}>₹165</Text>
+                                        </View>
+                                    </View>
+                                </TouchableOpacity>
 
-                    {renderCategorySection('2 Wheeler')}
-                    {renderCategorySection('3 Wheeler')}
-                    {renderCategorySection('Trucks')}
+                                {renderCategorySection('2 Wheeler')}
+                                {renderCategorySection('3 Wheeler')}
+                                {renderCategorySection('Trucks')}
 
-                    <View style={styles.shareSpaceRow}>
-                        <View style={styles.shareInfo}>
-                            <View style={styles.shareIconWrap}>
-                                <Ionicons name="people" size={22} color={Colors.primary} />
-                            </View>
-                            <View style={styles.shareTextWrap}>
-                                <Text style={styles.shareTitle}>Share Space & Save</Text>
-                                <Text style={styles.shareSub}>Share your remaining vehicle space...</Text>
-                            </View>
-                        </View>
-                        <Switch
-                            value={isSharingEnabled}
-                            onValueChange={setSharingEnabled}
-                            trackColor={{ false: '#E5E7EB', true: Colors.primary }}
-                            thumbColor="#fff"
-                        />
-                    </View>
-                </ScrollView>
+                                <View style={styles.shareSpaceRow}>
+                                    <View style={styles.shareInfo}>
+                                        <View style={styles.shareIconWrap}>
+                                            <Ionicons name="people" size={22} color={Colors.primary} />
+                                        </View>
+                                        <View style={styles.shareTextWrap}>
+                                            <Text style={styles.shareTitle}>Share Space & Save</Text>
+                                            <Text style={styles.shareSub}>Share your remaining vehicle space...</Text>
+                                        </View>
+                                    </View>
+                                    <Switch
+                                        value={isSharedRoute}
+                                        onValueChange={setIsSharedRoute}
+                                        trackColor={{ false: '#E5E7EB', true: Colors.primary }}
+                                        thumbColor="#fff"
+                                    />
+                                </View>
+                            </Animated.View>
+                        ) : (
+                            <Animated.View 
+                                key="goods-step" 
+                                entering={SlideInRight.duration(300)} 
+                                exiting={SlideOutRight.duration(200)}
+                            >
+                                <View style={styles.reviewHeader}>
+                                    <View style={styles.reviewVehicleInfo}>
+                                        <View style={styles.vehiclePill}>
+                                            <Ionicons name={selectedVehicle.icon} size={14} color={Colors.primary} />
+                                            <Text style={styles.vehiclePillText}>{selectedVehicle.name}</Text>
+                                        </View>
+                                        <Text style={styles.reviewPriceText}>{selectedVehicle.price}</Text>
+                                    </View>
+                                    <TouchableOpacity onPress={handleBackToVehicles} style={styles.changeVehicleBtn}>
+                                        <Text style={styles.changeVehicleText}>Change Vehicle</Text>
+                                    </TouchableOpacity>
+                                </View>
 
+                                <Text style={styles.reviewMainTitle}>Review Goods Details</Text>
+                                <Text style={styles.reviewSubtitle}>
+                                    We've pre-filled the default goods for your selected {selectedVehicle.name}.
+                                </Text>
+
+                                <DefaultGoodsSummary 
+                                    vehicleName={selectedVehicle.name} 
+                                    onToggleRestricted={() => {}} 
+                                />
+
+                                <TouchableOpacity 
+                                    style={styles.directContinueBtn}
+                                    onPress={handleFinalBooking}
+                                >
+                                    <Text style={styles.directContinueText}>Confirm & Continue with Defaults</Text>
+                                    <Ionicons name="arrow-forward" size={18} color="#fff" />
+                                </TouchableOpacity>
+
+                                <TouchableOpacity 
+                                    style={styles.fullCustomizeBtn}
+                                    onPress={() => router.push('/goods')}
+                                >
+                                    <Ionicons name="options-outline" size={18} color="#6B7280" />
+                                    <Text style={styles.fullCustomizeText}>Customize Categories, Quantities & More</Text>
+                                </TouchableOpacity>
+                            </Animated.View>
+                        )}
+                    </Animated.View>
+                </BottomSheetScrollView>
+
+                {/* Fixed Footer */}
                 <View style={styles.footer}>
                     <View style={styles.actionRow}>
-                        <TouchableOpacity style={styles.bookNowBtn} onPress={handleBookNow}>
-                            <View style={styles.btnPriceBox}>
-                                <Ionicons name="flash" size={14} color="#fff" />
-                                <Text style={styles.btnPriceText}>{selectedVehicle.price}</Text>
-                            </View>
-                            <Text style={styles.btnMainText}>Book Now</Text>
-                        </TouchableOpacity>
-
-                        <TouchableOpacity style={styles.outlineHeaderBtn}>
-                            <Ionicons name="calendar-outline" size={18} color="#1F2937" />
-                            <Text style={styles.outlineBtnText}>Book Later</Text>
-                        </TouchableOpacity>
-
-                        <TouchableOpacity style={styles.outlineHeaderBtn}>
-                            <Ionicons name="swap-horizontal" size={18} color="#1F2937" />
-                            <Text style={styles.outlineBtnText}>Pooling</Text>
-                        </TouchableOpacity>
+                        {currentStep === 'VEHICLE' ? (
+                            <Animated.View 
+                                entering={SlideInRight} 
+                                exiting={FadeOut} 
+                                style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}
+                            >
+                                <View style={styles.unselectedFooterInfo}>
+                                    <Text style={styles.unselectedTitle}>{selectedVehicle.name} Selected</Text>
+                                    <Text style={styles.unselectedSub}>Tap to confirm & review goods</Text>
+                                </View>
+                                <TouchableOpacity style={styles.primaryActionBtn} onPress={() => handleSelectVehicle(selectedId)}>
+                                    <Text style={styles.primaryActionText}>Continue</Text>
+                                    <Ionicons name="arrow-forward" size={18} color="#fff" />
+                                </TouchableOpacity>
+                            </Animated.View>
+                        ) : (
+                            <Animated.View 
+                                entering={SlideInRight} 
+                                exiting={FadeOut} 
+                                style={{ flex: 1 }}
+                            >
+                                <TouchableOpacity style={styles.bookNowCompleteBtn} onPress={handleFinalBooking}>
+                                    <View style={styles.btnPriceBox}>
+                                        <Text style={styles.btnPriceText}>{selectedVehicle.price}</Text>
+                                    </View>
+                                    <Text style={styles.btnMainText}>Continue</Text>
+                                    <Ionicons name="arrow-forward" size={18} color="#fff" />
+                                </TouchableOpacity>
+                            </Animated.View>
+                        )}
                     </View>
                 </View>
-            </Animated.View>
-
-
-            <GoodsDetailSheet
-                visible={isGoodsSheetVisible}
-                pickups={pickups.filter(p => p.location !== null)}
-                drops={drops.filter(d => d.location !== null)}
-                onConfirm={handleGoodsConfirm}
-                onClose={() => setGoodsSheetVisible(false)}
-            />
+            </BottomSheet>
         </View>
     );
 }
@@ -314,35 +377,21 @@ const styles = StyleSheet.create({
     container: { flex: 1, backgroundColor: '#E8EAED' },
     mapFrame: {
         ...StyleSheet.absoluteFillObject,
-        backgroundColor: '#E8EAED',
         zIndex: 0,
     },
-    customSheet: {
-        position: 'absolute',
-        left: 0,
-        right: 0,
-        bottom: 0,
+    sheetBackground: {
         backgroundColor: '#fff',
-        borderTopLeftRadius: 28,
-        borderTopRightRadius: 28,
-        zIndex: 10,
+        borderTopLeftRadius: 32,
+        borderTopRightRadius: 32,
         shadowColor: '#000',
-        shadowOffset: { width: 0, height: -4 },
-        shadowOpacity: 0.15,
-        shadowRadius: 12,
-        elevation: 24,
-    },
-    handleContainer: {
-        width: '100%',
-        height: 30,
-        justifyContent: 'center',
-        alignItems: 'center',
+        shadowOffset: { width: 0, height: -10 },
+        shadowOpacity: 0.1,
+        shadowRadius: 20,
+        elevation: 20,
     },
     handleIndicator: {
         backgroundColor: '#D1D5DB',
         width: 40,
-        height: 4,
-        borderRadius: 2,
     },
     sheetInner: {
         flex: 1,
@@ -366,24 +415,17 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
         elevation: 4,
         shadowColor: '#000',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.15,
-        shadowRadius: 4,
     },
     headerTitle: {
         fontSize: 17,
         fontWeight: '700',
         color: '#1F2937',
-        backgroundColor: 'rgba(255,255,255,0.9)',
+        backgroundColor: 'rgba(255,255,255,0.95)',
         paddingHorizontal: 16,
         paddingVertical: 8,
         borderRadius: 20,
         overflow: 'hidden',
         elevation: 2,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 1 },
-        shadowOpacity: 0.1,
-        shadowRadius: 2,
     },
     content: {
         paddingHorizontal: 20,
@@ -400,56 +442,7 @@ const styles = StyleSheet.create({
         textTransform: 'uppercase',
     },
 
-    /* Featured Card */
-    featuredCard: {
-        backgroundColor: '#F9FAFB',
-        borderRadius: 20,
-        padding: 18,
-        marginBottom: 8,
-        borderWidth: 2,
-        borderColor: '#F3F4F6',
-    },
-    selectedFeatured: {
-        borderColor: Colors.primary,
-        backgroundColor: '#F0FDF4',
-    },
-    featuredBody: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-    },
-    featuredInfo: { flex: 1 },
-    featuredName: { fontSize: 20, fontWeight: '900', color: '#1F2937' },
-    featuredSub: { fontSize: 13, color: '#6B7280', marginTop: 4 },
-    featuredVisual: { alignItems: 'center', gap: 8 },
-    featuredIconBox: {
-        width: 72,
-        height: 56,
-        backgroundColor: '#fff',
-        borderRadius: 14,
-        alignItems: 'center',
-        justifyContent: 'center',
-        elevation: 2,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 1 },
-        shadowOpacity: 0.08,
-        shadowRadius: 3,
-    },
-    featuredPrice: { fontSize: 18, fontWeight: '900', color: '#1F2937' },
-
-    /* Collapsible Category */
-    categorySection: {
-        marginTop: 4,
-    },
-    categoryHeader: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        paddingVertical: 10,
-        borderBottomWidth: 1,
-        borderBottomColor: '#F3F4F6',
-    },
-
+    /* Step 1: Vehicle Row */
     vehicleRow: {
         flexDirection: 'row',
         alignItems: 'center',
@@ -487,6 +480,141 @@ const styles = StyleSheet.create({
     newBadge: { backgroundColor: Colors.primary, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 },
     newBadgeText: { color: '#fff', fontSize: 8, fontWeight: '900' },
 
+    /* Featured Recommended */
+    featuredCard: {
+        backgroundColor: '#F9FAFB',
+        borderRadius: 20,
+        padding: 18,
+        marginBottom: 8,
+        borderWidth: 2,
+        borderColor: '#F3F4F6',
+    },
+    selectedFeatured: {
+        borderColor: Colors.primary,
+        backgroundColor: '#F0FDF4',
+    },
+    featuredBody: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+    },
+    featuredInfo: { flex: 1 },
+    featuredName: { fontSize: 20, fontWeight: '900', color: '#1F2937' },
+    featuredSub: { fontSize: 13, color: '#6B7280', marginTop: 4 },
+    featuredVisual: { alignItems: 'center', gap: 8 },
+    featuredIconBox: {
+        width: 72,
+        height: 56,
+        backgroundColor: '#fff',
+        borderRadius: 14,
+        alignItems: 'center',
+        justifyContent: 'center',
+        elevation: 2,
+    },
+    featuredPrice: { fontSize: 18, fontWeight: '900', color: '#1F2937' },
+
+    /* Step 2: Review View */
+    reviewHeader: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        marginBottom: 16,
+    },
+    reviewVehicleInfo: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+    },
+    vehiclePill: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        backgroundColor: '#F0FDF4',
+        paddingHorizontal: 10,
+        paddingVertical: 5,
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: '#BBF7D0',
+    },
+    vehiclePillText: {
+        fontSize: 13,
+        fontWeight: '700',
+        color: Colors.primary,
+    },
+    reviewPriceText: {
+        fontSize: 18,
+        fontWeight: '800',
+        color: '#1F2937',
+    },
+    changeVehicleBtn: {
+        paddingVertical: 4,
+    },
+    changeVehicleText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: Colors.primary,
+        textDecorationLine: 'underline',
+    },
+    reviewMainTitle: {
+        fontSize: 22,
+        fontWeight: '900',
+        color: '#111827',
+        marginBottom: 4,
+    },
+    reviewSubtitle: {
+        fontSize: 14,
+        color: '#6B7280',
+        marginBottom: 20,
+        lineHeight: 20,
+    },
+    directContinueBtn: {
+        backgroundColor: Colors.primary,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 10,
+        paddingVertical: 16,
+        borderRadius: 16,
+        marginTop: 10,
+        shadowColor: Colors.primary,
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.2,
+        shadowRadius: 8,
+        elevation: 4,
+    },
+    directContinueText: {
+        color: '#fff',
+        fontSize: 16,
+        fontWeight: '800',
+    },
+    fullCustomizeBtn: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 8,
+        paddingVertical: 14,
+        borderRadius: 16,
+        marginTop: 12,
+        marginBottom: 80, // Space for footer
+    },
+    fullCustomizeText: {
+        fontSize: 14,
+        fontWeight: '700',
+        color: '#6B7280',
+        textDecorationLine: 'underline',
+    },
+
+    /* Category Header */
+    categorySection: { marginTop: 4 },
+    categoryHeader: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        paddingVertical: 10,
+        borderBottomWidth: 1,
+        borderBottomColor: '#F3F4F6',
+    },
+
     /* Share Space */
     shareSpaceRow: {
         flexDirection: 'row',
@@ -511,48 +639,45 @@ const styles = StyleSheet.create({
     shareTitle: { fontSize: 14, fontWeight: '700', color: '#1F2937' },
     shareSub: { fontSize: 11, color: '#6B7280', marginTop: 1 },
 
-    /* Footer */
+    /* Footer Styles */
     footer: {
-        paddingHorizontal: 16,
+        paddingHorizontal: 20,
         paddingTop: 12,
         paddingBottom: Platform.OS === 'ios' ? 34 : 16,
         backgroundColor: '#fff',
         borderTopWidth: 1,
         borderTopColor: '#F3F4F6',
     },
-    actionRow: { flexDirection: 'row', gap: 10, alignItems: 'center' },
-    bookNowBtn: {
-        flex: 1.5,
-        backgroundColor: '#1F2937',
-        borderRadius: 16,
-        paddingVertical: 14,
-        paddingHorizontal: 12,
+    actionRow: { flexDirection: 'row', gap: 12, alignItems: 'center' },
+    unselectedFooterInfo: { flex: 1 },
+    unselectedTitle: { fontSize: 14, fontWeight: '700', color: '#1F2937' },
+    unselectedSub: { fontSize: 11, color: '#6B7280', marginTop: 1 },
+    primaryActionBtn: {
+        backgroundColor: '#111827',
+        paddingHorizontal: 20,
+        paddingVertical: 12,
+        borderRadius: 14,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+    },
+    primaryActionText: { color: '#fff', fontSize: 14, fontWeight: '700' },
+    bookNowCompleteBtn: {
+        flex: 1,
+        backgroundColor: '#111827',
+        borderRadius: 18,
+        height: 56,
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
-        gap: 10,
+        gap: 12,
     },
     btnPriceBox: {
         backgroundColor: 'rgba(255,255,255,0.1)',
-        paddingHorizontal: 8,
-        paddingVertical: 4,
-        borderRadius: 8,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 4,
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        borderRadius: 10,
     },
-    btnPriceText: { color: '#fff', fontSize: 13, fontWeight: '800' },
-    btnMainText: { color: '#fff', fontSize: 15, fontWeight: '800' },
-    outlineHeaderBtn: {
-        flex: 1,
-        height: 54,
-        borderRadius: 16,
-        borderWidth: 1.5,
-        borderColor: '#E5E7EB',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 2,
-    },
-    outlineBtnText: { fontSize: 11, fontWeight: '700', color: '#1F2937' },
+    btnPriceText: { color: '#fff', fontSize: 15, fontWeight: '800' },
+    btnMainText: { color: '#fff', fontSize: 17, fontWeight: '900' },
 });

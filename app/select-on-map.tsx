@@ -41,14 +41,53 @@ export default function SelectOnMapScreen() {
         ? pickups.find(p => p.id === activeAddressId)
         : drops.find(d => d.id === activeAddressId);
 
-    const [currentLat, setCurrentLat] = useState(activeEntry?.location?.lat ?? DEFAULT_LAT);
-    const [currentLng, setCurrentLng] = useState(activeEntry?.location?.lng ?? DEFAULT_LNG);
+    // ── Determine intelligent fallback coordinates ─────────────────────────────
+    const getFallbackCoords = () => {
+        // If we have an existing location for this point, use it
+        if (activeEntry?.location) return { lat: activeEntry.location.lat, lng: activeEntry.location.lng };
+
+        // If it's a drop, try to find the previous drop or the first pickup
+        if (addressSheetType === 'drop') {
+            const dropIdx = drops.findIndex(d => d.id === activeAddressId);
+            if (dropIdx > 0 && drops[dropIdx - 1].location) {
+                return { lat: drops[dropIdx - 1].location!.lat, lng: drops[dropIdx - 1].location!.lng };
+            }
+            if (pickups.length > 0 && pickups[0].location) {
+                return { lat: pickups[0].location!.lat, lng: pickups[0].location!.lng };
+            }
+        }
+        
+        // Default to Delhi if no sequence found
+        return { lat: DEFAULT_LAT, lng: DEFAULT_LNG };
+    };
+    
+    // -- Extract existing markers for orientation --
+    const getExistingMarkers = () => {
+        const markers: { lat: number; lng: number; type: 'pickup' | 'drop' }[] = [];
+        pickups.forEach(p => {
+            if (p.location && p.id !== activeAddressId) {
+                markers.push({ lat: p.location.lat, lng: p.location.lng, type: 'pickup' });
+            }
+        });
+        drops.forEach(d => {
+            if (d.location && d.id !== activeAddressId) {
+                markers.push({ lat: d.location.lat, lng: d.location.lng, type: 'drop' });
+            }
+        });
+        return markers;
+    };
+
+    const fallback = getFallbackCoords();
+    const existingMarkers = getExistingMarkers();
+    const [currentLat, setCurrentLat] = useState(fallback.lat);
+    const [currentLng, setCurrentLng] = useState(fallback.lng);
     const [resolvedAddress, setResolvedAddress] = useState<{ name: string; address: string } | null>(null);
     const [resolving, setResolving] = useState(false);
     const [isLocating, setIsLocating] = useState(false);
+    const [mapReady, setMapReady] = useState(false);
 
     // Store initial coordinates to avoid WebView reload on every move
-    const initialCoords = useRef({ lat: currentLat, lng: currentLng });
+    const initialCoords = useRef({ lat: fallback.lat, lng: fallback.lng });
 
     // Initial HTML for Ola Maps, now taking the injected SDK script
     const initialHtmlContent = useMemo(() => {
@@ -63,13 +102,14 @@ export default function SelectOnMapScreen() {
               #map { position: absolute; top: 0; bottom: 0; left: 0; right: 0; z-index: 1; }
               .center-pin {
                 position: absolute;
-                top: 50%;
+                top: 30%;
                 left: 50%;
                 transform: translate(-50%, -100%);
                 z-index: 9999;
                 pointer-events: none;
               }
               .olamaps-control-container { display: none !important; }
+              .static-pin { display: flex; flex-direction: column; align-items: center; }
             </style>
           </head>
           <body>
@@ -93,6 +133,15 @@ export default function SelectOnMapScreen() {
 
               let map;
 
+              const makeMarkerEl = (type) => {
+                const color = type === 'pickup' ? '#22C55E' : '#EF4444';
+                const div = document.createElement('div');
+                div.className = 'static-pin';
+                div.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="' + color + '" stroke="white" stroke-width="2">' +
+                  '<path d="M12 2C8.13 2 5 5.13 5 9C5 14.25 12 22 12 22C12 22 19 14.25 19 9C19 5.13 15.87 2 12 2Z"/></svg>';
+                return div;
+              };
+
               const initMap = () => {
                 const sdk = window.OlaMapsWebSDK || window.OlaMaps || window.OlaMapsSDK || window.olaMapsWebSdk;
                 if (!sdk) {
@@ -111,8 +160,23 @@ export default function SelectOnMapScreen() {
                     zoom: 16
                   });
 
+                  // Offset logical center to account for bottom card
+                  map.setPadding({ top: 0, bottom: window.innerHeight * 0.4, left: 0, right: 0 });
+
                   map.on('load', () => {
-                    window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'MAP_LOADED' }));
+                    window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'MAP_READY' }));
+                    
+                    // Initial static markers
+                    const markersData = ${JSON.stringify(existingMarkers)};
+                    markersData.forEach(m => {
+                      new maplibregl.Marker({ element: makeMarkerEl(m.type), anchor: 'bottom' })
+                        .setLngLat([m.lng, m.lat])
+                        .addTo(map);
+                    });
+
+                    if (markersData.length > 0) {
+                      syncBounds(markersData, {lat: ${fallback.lat}, lng: ${fallback.lng}});
+                    }
                   });
 
                   map.on('error', (e) => {
@@ -134,9 +198,27 @@ export default function SelectOnMapScreen() {
                       const data = JSON.parse(event.data);
                       if (data.type === 'SET_CENTER' && map) {
                         map.jumpTo({ center: [data.lng, data.lat], zoom: 16 });
+                      } else if (data.type === 'FIT_BOUNDS' && map) {
+                        syncBounds(data.markers, data.current);
                       }
                     } catch (e) {}
                   });
+
+                  function syncBounds(markers, current) {
+                    if (!map) return;
+                    const points = [...markers, current];
+                    const lngs = points.map(p => p.lng);
+                    const lats = points.map(p => p.lat);
+                    const bounds = [
+                        [Math.min(...lngs), Math.min(...lats)],
+                        [Math.max(...lngs), Math.max(...lats)]
+                    ];
+                    map.fitBounds(bounds, {
+                      padding: { top: 60, bottom: window.innerHeight * 0.4 + 40, left: 60, right: 60 },
+                      maxZoom: 16,
+                      duration: 1000
+                    });
+                  }
 
                 } catch (err) {
                   window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'ERROR', message: 'Crash: ' + err.message }));
@@ -181,6 +263,18 @@ export default function SelectOnMapScreen() {
         }
     }, [activeEntry?.id]);
 
+    // -- Sync center once map is ready --
+    useEffect(() => {
+        if (webViewRef.current && mapReady) {
+            console.log('[SelectOnMap] Initial sync after ready');
+            webViewRef.current.postMessage(JSON.stringify({
+                type: 'SET_CENTER',
+                lat: currentLat,
+                lng: currentLng
+            }));
+        }
+    }, [mapReady]);
+
     const onMessage = (event: any) => {
         try {
             const data = JSON.parse(event.nativeEvent.data);
@@ -191,8 +285,9 @@ export default function SelectOnMapScreen() {
                 console.log('[SelectOnMap] WebView Log:', data.message);
             } else if (data.type === 'ERROR') {
                 console.warn('[SelectOnMap] WebView Error:', data.message);
-            } else if (data.type === 'MAP_LOADED') {
-                console.log('[SelectOnMap] Map loaded');
+            } else if (data.type === 'MAP_READY') {
+                console.log('[SelectOnMap] Map signalled READY');
+                setMapReady(true);
             }
         } catch (e) {
             console.error('WebView message error:', e);

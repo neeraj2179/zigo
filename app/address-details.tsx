@@ -67,8 +67,47 @@ export default function AddressDetailsScreen() {
         autoLocate();
     }, [activeEntry?.id]);
 
-    const [currentLat, setCurrentLat] = useState(activeEntry?.location?.lat ?? DEFAULT_LAT);
-    const [currentLng, setCurrentLng] = useState(activeEntry?.location?.lng ?? DEFAULT_LNG);
+    // ── Determine intelligent fallback coordinates ─────────────────────────────
+    const getFallbackCoords = () => {
+        // If we have an existing location for this point, use it
+        if (activeEntry?.location) return { lat: activeEntry.location.lat, lng: activeEntry.location.lng };
+
+        // If it's a drop, try to find the previous drop or the first pickup
+        if (addressSheetType === 'drop') {
+            const dropIdx = drops.findIndex(d => d.id === activeAddressId);
+            if (dropIdx > 0 && drops[dropIdx - 1].location) {
+                return { lat: drops[dropIdx - 1].location!.lat, lng: drops[dropIdx - 1].location!.lng };
+            }
+            if (pickups.length > 0 && pickups[0].location) {
+                return { lat: pickups[0].location!.lat, lng: pickups[0].location!.lng };
+            }
+        }
+        
+        // Default to Delhi if no sequence found
+        return { lat: DEFAULT_LAT, lng: DEFAULT_LNG };
+    };
+
+    const fallback = getFallbackCoords();
+    
+    // -- Extract existing markers for orientation --
+    const getExistingMarkers = () => {
+        const markers: { lat: number; lng: number; type: 'pickup' | 'drop' }[] = [];
+        pickups.forEach(p => {
+            if (p.location && p.id !== activeAddressId) {
+                markers.push({ lat: p.location.lat, lng: p.location.lng, type: 'pickup' });
+            }
+        });
+        drops.forEach(d => {
+            if (d.location && d.id !== activeAddressId) {
+                markers.push({ lat: d.location.lat, lng: d.location.lng, type: 'drop' });
+            }
+        });
+        return markers;
+    };
+
+    const existingMarkers = getExistingMarkers();
+    const [currentLat, setCurrentLat] = useState(fallback.lat);
+    const [currentLng, setCurrentLng] = useState(fallback.lng);
     const hasLocation = !!activeEntry?.location;
 
     // ── Reverse geocode to get readable address ───────────────────────────────
@@ -126,6 +165,7 @@ export default function AddressDetailsScreen() {
                         setCurrentLat(lat);
                         setCurrentLng(lng);
                     }}
+                    markers={existingMarkers}
                 />
 
                 {/* Back button */}

@@ -27,6 +27,7 @@ export default function RoutePlannerScreen() {
         setActiveAddressId,
         addPickup, 
         addDrop,
+        removePickup,
         removeDrop,
         setPickups,
         setDrops,
@@ -36,7 +37,6 @@ export default function RoutePlannerScreen() {
 
     useEffect(() => {
         const fetchCurrentLocationForPickup = async () => {
-            // Only auto-locate if it's the first time (p1 has no location)
             if (!isAutoLocating && pickups.length > 0 && pickups[0].id === 'p1' && pickups[0].location === null) {
                 setIsAutoLocating(true);
                 try {
@@ -160,27 +160,38 @@ export default function RoutePlannerScreen() {
                 
                 {/* Timeline Box */}
                 <View style={styles.timelineContainer}>
-                    {/* Pickup */}
-                    {renderTimelineRow(
-                        '#111',
-                        pickups[0],
-                        () => handleLocationPress(pickups[0].id, 'pickup'),
-                        false,
-                        addDrop
-                    )}
+                    {/* Pickups */}
+                    {pickups.map((p, idx) => {
+                        const isLastPickup = idx === pickups.length - 1;
+                        // Always show line if there are drops following, or if it's not the last pickup
+                        const showLine = !isLastPickup || drops.length > 0;
+                        
+                        return (
+                            <React.Fragment key={p.id}>
+                                {renderTimelineRow(
+                                    '#111',
+                                    p,
+                                    () => handleLocationPress(p.id, 'pickup'),
+                                    !showLine,
+                                    isLastPickup ? addPickup : undefined,
+                                    pickups.length > 1 ? () => removePickup(p.id) : undefined
+                                )}
+                            </React.Fragment>
+                        );
+                    })}
 
                     {/* Drops */}
                     {drops.map((d, idx) => {
-                        const isLast = idx === drops.length - 1;
+                        const isLastDrop = idx === drops.length - 1;
                         
                         return (
                             <React.Fragment key={d.id}>
                                 {renderTimelineRow(
-                                    isLast && d.location ? '#EF4444' : '#111',
+                                    isLastDrop && d.location ? '#EF4444' : '#111',
                                     d,
                                     () => handleLocationPress(d.id, 'drop'),
-                                    isLast,
-                                    isLast ? addDrop : undefined,
+                                    isLastDrop,
+                                    isLastDrop ? addDrop : undefined,
                                     drops.length > 1 ? () => removeDrop(d.id) : undefined
                                 )}
                             </React.Fragment>
@@ -207,7 +218,6 @@ export default function RoutePlannerScreen() {
                     
                     {RECENT_SEARCHES.map((item) => (
                         <TouchableOpacity key={item.id} style={styles.recentItem} onPress={() => {
-                            // Example: handle quick select from recent
                             const loc = { name: item.name, address: item.address, lat: item.lat, lng: item.lng };
                             setDrops(prev => {
                                 const newDrops = [...prev];

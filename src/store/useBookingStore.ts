@@ -11,12 +11,24 @@ interface BookingState {
     activeAddressId: string;
     showGoodsSheet: boolean;
     showVehicleSheet: boolean;
+    
+    // Review screen state
+    paymentMethod: 'Cash' | 'Zigo Wallet' | 'Business Account';
+    couponCode: string | null;
+    gstInfo: string | null;
+    selectedAddOns: string[]; // IDs of selected add-ons
+    isSharedRoute: boolean;
 
     // Actions
     setDrops: (drops: LocationEntry[] | ((prev: LocationEntry[]) => LocationEntry[])) => void;
     setPickups: (pickups: LocationEntry[] | ((prev: LocationEntry[]) => LocationEntry[])) => void;
     setGoods: (goods: any[]) => void;
     setSelectedVehicle: (vehicle: any) => void;
+    setPaymentMethod: (method: 'Cash' | 'Zigo Wallet' | 'Business Account') => void;
+    setCouponCode: (code: string | null) => void;
+    setGstInfo: (info: string | null) => void;
+    toggleAddOn: (id: string) => void;
+    setIsSharedRoute: (isShared: boolean) => void;
 
     setShowAddressSheet: (show: boolean) => void;
     setAddressSheetType: (type: LocationSheetType) => void;
@@ -27,6 +39,7 @@ interface BookingState {
     addDrop: () => void;
     addPickup: () => void;
     removeDrop: (id: string) => void;
+    removePickup: (id: string) => void;
 
     // Computed-like helper
     getActiveLocation: () => LocationEntry['location'] | undefined;
@@ -44,6 +57,12 @@ export const useBookingStore = create<BookingState>((set, get) => ({
     showGoodsSheet: false,
     showVehicleSheet: false,
 
+    paymentMethod: 'Cash',
+    couponCode: null,
+    gstInfo: null,
+    selectedAddOns: [],
+    isSharedRoute: false,
+
     setDrops: (dropsUpdater) => set((state) => ({
         drops: typeof dropsUpdater === 'function' ? dropsUpdater(state.drops) : dropsUpdater
     })),
@@ -54,6 +73,15 @@ export const useBookingStore = create<BookingState>((set, get) => ({
 
     setGoods: (goods) => set({ goods }),
     setSelectedVehicle: (vehicle) => set({ selectedVehicle: vehicle }),
+    setPaymentMethod: (method) => set({ paymentMethod: method }),
+    setCouponCode: (code) => set({ couponCode: code }),
+    setGstInfo: (info) => set({ gstInfo: info }),
+    toggleAddOn: (id) => set((state) => ({
+        selectedAddOns: state.selectedAddOns.includes(id)
+            ? state.selectedAddOns.filter(aid => aid !== id)
+            : [...state.selectedAddOns, id]
+    })),
+    setIsSharedRoute: (isShared) => set({ isSharedRoute: isShared }),
 
     setShowAddressSheet: (show) => set({ showAddressSheet: show }),
     setAddressSheetType: (type) => set({ addressSheetType: type }),
@@ -71,6 +99,9 @@ export const useBookingStore = create<BookingState>((set, get) => ({
 
     removeDrop: (id) => set((state) => ({
         drops: state.drops.length > 1 ? state.drops.filter(d => d.id !== id) : state.drops
+    })),
+    removePickup: (id) => set((state) => ({
+        pickups: state.pickups.length > 1 ? state.pickups.filter(p => p.id !== id) : state.pickups
     })),
 
     getActiveLocation: () => {
