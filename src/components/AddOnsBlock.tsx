@@ -9,9 +9,9 @@ import {
     View,
 } from 'react-native';
 
-const GREEN = '#22C55E';
-const GREEN_LIGHT = '#E8F8EB';
-const GREEN_DARK = '#16A34A';
+const GREEN = '#025EE5';
+const GREEN_LIGHT = '#E0ECFF';
+const GREEN_DARK = '#0047C8';
 
 // ─── Quick Book Section ──────────────────────────────────────────────────────
 

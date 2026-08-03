@@ -87,7 +87,9 @@ interface CategoryState {
 export default function GoodsScreen() {
     const router = useRouter();
     const { t } = useTranslation();
-    const { pickups, drops, setGoods } = useBookingStore();
+    const { pickups, drops, setGoods, setSelectedGoodsType } = useBookingStore();
+
+    const [apiGoodsTypes, setApiGoodsTypes] = useState<any[]>([]);
 
     const [categories, setCategories] = useState<CategoryState[]>(() => 
         PRODUCT_CATEGORIES.map((cat, index) => {
@@ -113,6 +115,63 @@ export default function GoodsScreen() {
             };
         })
     );
+
+    // Fetch real goods types from API
+    useEffect(() => {
+        const fetchGoodsTypes = async () => {
+            try {
+                const { bookingApi } = require('../src/services/bookingApi');
+                const types = await bookingApi.getGoodsTypes();
+                if (types && types.length > 0) {
+                    setApiGoodsTypes(types);
+                    // Map API goods types into the category format
+                    const iconMap: Record<string, string> = {
+                        'electrical': 'flash-outline',
+                        'parcel': 'cube-outline',
+                        'furniture': 'bed-outline',
+                        'food': 'restaurant-outline',
+                        'fmcg': 'cart-outline',
+                        'building': 'construct-outline',
+                        'fresh': 'leaf-outline',
+                        'others': 'ellipsis-horizontal-outline',
+                    };
+                    const mapped = types.map((gt: any, index: number) => {
+                        const codeLower = (gt.code || gt.name || '').toLowerCase();
+                        const iconKey = Object.keys(iconMap).find(k => codeLower.includes(k)) || 'others';
+                        const isFirst = index === 0;
+                        const defaultPkgType = PACKAGE_TYPES[0];
+                        return {
+                            id: gt.id,
+                            label: gt.name,
+                            icon: iconMap[iconKey] || 'ellipsis-horizontal-outline',
+                            checked: isFirst,
+                            expanded: isFirst,
+                            packages: isFirst ? [{
+                                id: 'default-pkg',
+                                typeId: defaultPkgType.id,
+                                typeLabel: defaultPkgType.label,
+                                value: PRICE_RANGES[0],
+                                quantity: 1,
+                                pickupId: pickups[0]?.id || '',
+                                dropId: drops[0]?.id || '',
+                                handlingNote: '',
+                                deliveryNote: '',
+                                otherDescription: '',
+                            }] : [],
+                        };
+                    });
+                    setCategories(mapped);
+                    // Set the first goods type as selected by default
+                    if (types.length > 0) {
+                        setSelectedGoodsType(types[0].id, types[0].name);
+                    }
+                }
+            } catch (error) {
+                console.error('Error fetching goods types:', error);
+            }
+        };
+        fetchGoodsTypes();
+    }, []);
 
     const showPickupRow = pickups.length > 1;
     const showDropRow = drops.length > 1;
@@ -706,7 +765,7 @@ const styles = StyleSheet.create({
         borderWidth: 1.5,
         borderColor: '#F3F4F6',
     },
-    catHeaderActive: { borderColor: Colors.primary, backgroundColor: '#F0FDF4' },
+    catHeaderActive: { borderColor: Colors.primary, backgroundColor: '#EBF3FF' },
     checkbox: { marginRight: 12 },
     catIconSmall: { marginRight: 12 },
     catHeaderLabel: { fontSize: 15, fontWeight: '700', color: '#4B5563' },
@@ -727,7 +786,7 @@ const styles = StyleSheet.create({
         borderColor: 'transparent',
     },
     pkgIconWrapActive: {
-        backgroundColor: '#F0FDF4',
+        backgroundColor: '#EBF3FF',
         borderColor: Colors.primary,
     },
     pkgTypeLabel: { fontSize: 10, fontWeight: '700', color: '#6B7280', textAlign: 'center' },
@@ -772,7 +831,7 @@ const styles = StyleSheet.create({
 
     miniChipScroll: { gap: 10, marginBottom: 20 },
     miniChip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 12, backgroundColor: '#F9FAFB', borderWidth: 1.5, borderColor: '#F3F4F6' },
-    miniChipActive: { backgroundColor: '#F0FDF4', borderColor: Colors.primary },
+    miniChipActive: { backgroundColor: '#EBF3FF', borderColor: Colors.primary },
     miniChipText: { fontSize: 12, fontWeight: '700', color: '#6B7280' },
     miniChipTextActive: { color: Colors.primary, fontWeight: '800' },
 
@@ -866,7 +925,7 @@ const styles = StyleSheet.create({
         backgroundColor: '#E5E7EB',
         opacity: 0.8,
     },
-    confirmBtnText: { fontSize: 17, fontWeight: '900', color: '#fff' },
+    confirmBtnText: { fontSize: 17, fontWeight: '900', color: Colors.accent },
 
     sheetContent: { padding: 24, flex: 1 },
     sheetHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 },
@@ -895,7 +954,7 @@ const styles = StyleSheet.create({
         gap: 14,
     },
     sheetItemActive: {
-        backgroundColor: '#F0FDF4',
+        backgroundColor: '#EBF3FF',
         borderColor: Colors.primary,
     },
     sheetItemName: { fontSize: 15, fontWeight: '700', color: '#1F2937' },

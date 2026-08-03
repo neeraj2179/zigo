@@ -3,8 +3,13 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Location from 'expo-location';
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import * as Contacts from 'expo-contacts';
 import {
+    ActivityIndicator,
+    FlatList,
+    Keyboard,
     KeyboardAvoidingView,
+    Modal,
     Platform,
     ScrollView,
     StyleSheet,
@@ -18,6 +23,8 @@ import InteractiveMap from '../src/components/InteractiveMap';
 import { Colors } from '../src/constants/Colors';
 import { reverseGeocode } from '../src/services/olaMapsApi';
 import { useBookingStore } from '../src/store/useBookingStore';
+import { useAuthStore } from '../src/store/useAuthStore';
+import { customerApi } from '../src/services/customerApi';
 
 // Default Delhi coords used when no location is selected yet
 const DEFAULT_LAT = 28.6139;
@@ -28,16 +35,24 @@ export default function AddressDetailsScreen() {
     const params = useLocalSearchParams();
     const { t } = useTranslation();
     const { pickups, drops, activeAddressId, addressSheetType, setPickups, setDrops } = useBookingStore();
+    const { user } = useAuthStore();
 
     const [locationTag, setLocationTag] = useState('');
     const [house, setHouse] = useState('');
     const [name, setName] = useState('');
     const [mobile, setMobile] = useState('');
     const [useMyMobile, setUseMyMobile] = useState(false);
-    const [saveAs, setSaveAs] = useState('Home');
+    const [saveAs, setSaveAs] = useState('');
     const [resolvedAddress, setResolvedAddress] = useState<{ name: string; address: string } | null>(null);
     const [resolving, setResolving] = useState(false);
     const [isLocating, setIsLocating] = useState(false);
+
+    // Contacts state
+    const [contacts, setContacts] = useState<Contacts.Contact[]>([]);
+    const [filteredContacts, setFilteredContacts] = useState<Contacts.Contact[]>([]);
+    const [showContactsModal, setShowContactsModal] = useState(false);
+    const [contactsLoading, setContactsLoading] = useState(false);
+    const [contactsSearch, setContactsSearch] = useState('');
 
     // ── Determine active location from store ──────────────────────────────────
     const activeEntry =
@@ -132,7 +147,7 @@ export default function AddressDetailsScreen() {
     const displayName = resolvedAddress?.name || activeEntry?.location?.name || t('setYourLocation');
     const displayAddress = resolvedAddress?.address || activeEntry?.location?.address || t('tapOnMapToContinue');
 
-    const handleConfirm = () => {
+    const handleConfirm = async () => {
         const details = { house, name, mobile, saveAs, locationTag };
         const location = {
             lat: currentLat,
@@ -150,9 +165,78 @@ export default function AddressDetailsScreen() {
                 prev.map(d => d.id === activeAddressId ? { ...d, location, details } : d)
             );
         }
+
+        const label = saveAs === 'Other' ? locationTag : saveAs;
+        if (label) {
+            try {
+                await customerApi.addAddress({
+                    label,
+                    addressLine: house ? `${house}, ${location.address}` : location.address,
+                    latitude: location.lat,
+                    longitude: location.lng,
+                    isDefault: true,
+                });
+            } catch (err) {
+                console.error('[AddressDetails] save address error:', err);
+            }
+        }
+
         router.back();
     };
 
+
+    // Contacts integration
+    const openContacts = async () => {
+        try {
+            Keyboard.dismiss();
+            const { status } = await Contacts.requestPermissionsAsync();
+            if (status === 'granted') {
+                setShowContactsModal(true);
+                setContactsLoading(true);
+                const { data } = await Contacts.getContactsAsync({
+                    fields: [Contacts.Fields.PhoneNumbers],
+                    sort: Contacts.SortTypes.FirstName,
+                });
+                
+                if (data.length > 0) {
+                    const withPhones = data.filter(c => c.phoneNumbers && c.phoneNumbers.length > 0);
+                    setContacts(withPhones);
+                    setFilteredContacts(withPhones);
+                }
+            } else {
+                alert('Contacts permission is required to use this feature.');
+            }
+        } catch (error) {
+            console.error('Error fetching contacts:', error);
+        } finally {
+            setContactsLoading(false);
+        }
+    };
+
+    const handleSearchContacts = (text: string) => {
+        setContactsSearch(text);
+        if (text.trim() === '') {
+            setFilteredContacts(contacts);
+        } else {
+            const query = text.toLowerCase();
+            const filtered = contacts.filter(c => 
+                (c.name && c.name.toLowerCase().includes(query)) ||
+                (c.phoneNumbers && c.phoneNumbers.some(p => p.number?.includes(query)))
+            );
+            setFilteredContacts(filtered);
+        }
+    };
+
+    const selectContact = (contact: Contacts.Contact) => {
+        if (contact.name) setName(contact.name);
+        if (contact.phoneNumbers && contact.phoneNumbers.length > 0) {
+            const rawPhone = contact.phoneNumbers[0].number || '';
+            const cleaned = rawPhone.replace(/\D/g, '');
+            setMobile(cleaned.length >= 10 ? cleaned.slice(-10) : cleaned);
+        }
+        setShowContactsModal(false);
+        setContactsSearch('');
+    };
 
     return (
         <View style={styles.container}>
@@ -195,7 +279,7 @@ export default function AddressDetailsScreen() {
                 <ScrollView 
                     showsVerticalScrollIndicator={false} 
                     keyboardShouldPersistTaps="handled"
-                    contentContainerStyle={{ paddingBottom: 60 }}
+                    contentContainerStyle={{ paddingBottom: 20 }}
                 >
 
                     {/* Header: Location & Pin */}
@@ -230,36 +314,31 @@ export default function AddressDetailsScreen() {
 
                     {/* Sender / Receiver name */}
                     <View style={styles.inputGroup}>
-                        <Text style={styles.inputLabel}>
-                            {addressSheetType === 'pickup' ? "Sender's Name" : "Receiver's Name"}
-                        </Text>
                         <View style={styles.inputContainer}>
                             <TextInput
                                 style={styles.inputField}
-                                placeholder="Enter name"
+                                placeholder={addressSheetType === 'pickup' ? "Sender's Name" : "Receiver's Name"}
                                 placeholderTextColor="#9CA3AF"
                                 value={name}
                                 onChangeText={setName}
                             />
-                            <Ionicons name="person-outline" size={20} color="#6B7280" />
+                            <TouchableOpacity onPress={openContacts}>
+                                <Ionicons name="book" size={20} color={Colors.primary} style={styles.inputIcon} />
+                            </TouchableOpacity>
                         </View>
                     </View>
 
                     {/* Sender / Receiver mobile */}
                     <View style={styles.inputGroup}>
-                        <Text style={styles.inputLabel}>
-                            {addressSheetType === 'pickup' ? t('senderMobileNumber') : t('receiverMobileNumber')}
-                        </Text>
                         <View style={styles.inputContainer}>
                             <TextInput
                                 style={styles.inputField}
-                                placeholder="Enter mobile number"
+                                placeholder={addressSheetType === 'pickup' ? "Sender's Mobile number" : "Receiver's Mobile number"}
                                 placeholderTextColor="#9CA3AF"
                                 keyboardType="phone-pad"
                                 value={mobile}
                                 onChangeText={setMobile}
                             />
-                            <Ionicons name="call-outline" size={20} color="#6B7280" />
                         </View>
                     </View>
 
@@ -271,7 +350,7 @@ export default function AddressDetailsScreen() {
                             onPress={() => {
                                 setUseMyMobile(!useMyMobile);
                                 if (!useMyMobile) {
-                                    setMobile('9876543210');
+                                    setMobile(user?.phone || '9876543210');
                                 } else {
                                     setMobile('');
                                 }
@@ -280,7 +359,9 @@ export default function AddressDetailsScreen() {
                             <View style={[styles.checkboxBox, useMyMobile && styles.checkboxBoxActive]}>
                                 {useMyMobile && <Ionicons name="checkmark" size={14} color="#fff" />}
                             </View>
-                            <Text style={styles.checkboxText}>{t('useMyMobile')}</Text>
+                            <Text style={styles.checkboxText}>
+                                Use my mobile number{user?.phone ? ` : ${user.phone}` : ''}
+                            </Text>
                         </TouchableOpacity>
                     </View>
 
@@ -295,7 +376,7 @@ export default function AddressDetailsScreen() {
                             <TouchableOpacity
                                 key={item.label}
                                 style={[styles.saveAsBtn, saveAs === item.label && styles.saveAsActive]}
-                                onPress={() => setSaveAs(item.label)}
+                                onPress={() => setSaveAs(saveAs === item.label ? '' : item.label)}
                                 activeOpacity={0.7}
                             >
                                 <Ionicons
@@ -309,6 +390,20 @@ export default function AddressDetailsScreen() {
                             </TouchableOpacity>
                         ))}
                     </View>
+                    
+                    {saveAs === 'Other' && (
+                        <View style={[styles.inputGroup, { marginTop: 16 }]}>
+                            <View style={styles.inputContainer}>
+                                <TextInput
+                                    style={styles.inputField}
+                                    placeholder="Enter location name (e.g. Mom's place)"
+                                    placeholderTextColor="#9CA3AF"
+                                    value={locationTag}
+                                    onChangeText={setLocationTag}
+                                />
+                            </View>
+                        </View>
+                    )}
                 </ScrollView>
             </KeyboardAvoidingView>
 
@@ -323,13 +418,62 @@ export default function AddressDetailsScreen() {
                     <Ionicons name="arrow-forward" size={20} color="#fff" />
                 </TouchableOpacity>
             </View>
+
+            {/* Contacts Modal */}
+            <Modal visible={showContactsModal} animationType="slide" transparent={false}>
+                <View style={{ flex: 1, backgroundColor: '#fff', paddingTop: 50 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, marginBottom: 16 }}>
+                        <TouchableOpacity onPress={() => { setShowContactsModal(false); setContactsSearch(''); }} style={{ padding: 8, marginLeft: -8 }}>
+                            <Ionicons name="close" size={24} color="#111" />
+                        </TouchableOpacity>
+                        <Text style={{ fontSize: 18, fontWeight: '700', marginLeft: 10 }}>Select Contact</Text>
+                    </View>
+                    
+                    <View style={{ paddingHorizontal: 20, paddingBottom: 10 }}>
+                        <View style={[styles.inputContainer, { height: 44, borderRadius: 12 }]}>
+                            <Ionicons name="search" size={18} color="#9CA3AF" />
+                            <TextInput 
+                                style={{ flex: 1, fontSize: 15, paddingHorizontal: 10, color: '#111' }}
+                                placeholder="Search contacts..."
+                                placeholderTextColor="#9CA3AF"
+                                value={contactsSearch}
+                                onChangeText={handleSearchContacts}
+                            />
+                        </View>
+                    </View>
+
+                    {contactsLoading ? (
+                        <ActivityIndicator size="large" color={Colors.primary} style={{ marginTop: 40 }} />
+                    ) : (
+                        <FlatList 
+                            data={filteredContacts}
+                            keyExtractor={(item, index) => item.id || index.toString()}
+                            contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 20 }}
+                            renderItem={({ item }) => (
+                                <TouchableOpacity 
+                                    style={{ paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: '#F3F4F6' }}
+                                    onPress={() => selectContact(item)}
+                                >
+                                    <Text style={{ fontSize: 16, fontWeight: '600', color: '#111827' }}>{item.name}</Text>
+                                    {item.phoneNumbers && item.phoneNumbers.length > 0 && (
+                                        <Text style={{ fontSize: 13, color: '#6B7280', marginTop: 4 }}>{item.phoneNumbers[0].number}</Text>
+                                    )}
+                                </TouchableOpacity>
+                            )}
+                            ListEmptyComponent={
+                                <Text style={{ textAlign: 'center', color: '#6B7280', marginTop: 40 }}>No contacts found.</Text>
+                            }
+                        />
+                    )}
+                </View>
+            </Modal>
         </View>
     );
 }
 
 const styles = StyleSheet.create({
     container: { flex: 1, backgroundColor: '#fff' },
-    mapContainer: { width: '100%', height: '42%', position: 'relative' },
+    mapContainer: { flex: 1, width: '100%', position: 'relative' },
     mapImage: { width: '100%', height: '100%' },
     backBtnCircle: {
         position: 'absolute',
@@ -358,7 +502,6 @@ const styles = StyleSheet.create({
     },
     attributionText: { fontSize: 8, color: '#666' },
     formCard: {
-        flex: 1,
         backgroundColor: '#fff',
         marginTop: -25,
         borderTopLeftRadius: 30,
@@ -398,7 +541,7 @@ const styles = StyleSheet.create({
         width: 44,
         height: 44,
         borderRadius: 22,
-        backgroundColor: '#F0FDF4',
+        backgroundColor: '#EBF3FF',
         alignItems: 'center',
         justifyContent: 'center',
         marginRight: 14,
@@ -414,28 +557,30 @@ const styles = StyleSheet.create({
     },
     locationTitleInput: {
         flex: 1,
-        fontSize: 18,
+        fontSize: 15,
         fontWeight: '700',
         color: '#111827',
         padding: 0,
-        height: 28,
+        height: 24,
     },
     changeBtn: {
-        backgroundColor: '#F3F4F6',
+        backgroundColor: '#fff',
         paddingHorizontal: 12,
-        paddingVertical: 6,
-        borderRadius: 16,
+        paddingVertical: 4,
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: Colors.primary,
         marginLeft: 10,
     },
     changeText: {
         fontSize: 12,
-        fontWeight: '700',
-        color: '#4B5563',
+        fontWeight: '600',
+        color: Colors.primary,
     },
     addressText: {
-        fontSize: 14,
+        fontSize: 12,
         color: '#6B7280',
-        lineHeight: 20,
+        lineHeight: 18,
     },
     divider: {
         height: 1,
@@ -457,18 +602,21 @@ const styles = StyleSheet.create({
     inputContainer: {
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: '#F9FAFB',
-        borderWidth: 1.5,
+        backgroundColor: '#F8F9FA',
+        borderWidth: 1,
         borderColor: '#F3F4F6',
-        borderRadius: 16,
+        borderRadius: 10,
         paddingHorizontal: 16,
         height: 48,
     },
     inputField: {
         flex: 1,
-        fontSize: 15,
+        fontSize: 14,
         color: '#111827',
         fontWeight: '500',
+    },
+    inputIcon: {
+        marginLeft: 8,
     },
 
     // Checkbox Style
@@ -503,7 +651,7 @@ const styles = StyleSheet.create({
 
     // Save As Row
     saveAsLabel: {
-        fontSize: 14,
+        fontSize: 13,
         fontWeight: '700',
         color: '#111827',
         marginBottom: 12,
@@ -511,7 +659,7 @@ const styles = StyleSheet.create({
     },
     saveAsLabelOptional: {
         fontWeight: '400',
-        color: '#9CA3AF',
+        color: '#111827',
     },
     saveAsRow: {
         flexDirection: 'row',
@@ -523,16 +671,16 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
-        gap: 8,
-        backgroundColor: '#F9FAFB',
-        paddingVertical: 14,
-        borderRadius: 16,
-        borderWidth: 1.5,
-        borderColor: '#F3F4F6',
+        gap: 6,
+        backgroundColor: '#fff',
+        paddingVertical: 10,
+        borderRadius: 20,
+        borderWidth: 1,
+        borderColor: '#E5E7EB',
     },
     saveAsActive: {
         borderColor: Colors.primary,
-        backgroundColor: '#F0FDF4',
+        backgroundColor: '#EBF3FF',
     },
     saveAsText: {
         fontSize: 14,
@@ -567,7 +715,7 @@ const styles = StyleSheet.create({
         elevation: 6,
     },
     confirmText: {
-        color: '#fff',
+        color: Colors.accent,
         fontSize: 18,
         fontWeight: '800'
     },

@@ -34,11 +34,11 @@ export default function PromoBanner() {
 const styles = StyleSheet.create({
     container: {
         paddingHorizontal: 20,
-        marginTop: 30,
     },
     banner: {
         borderRadius: 20,
-        padding: 20,
+        padding: 10,
+        paddingLeft:15,
         flexDirection: 'row',
         alignItems: 'center',
         overflow: 'hidden',
@@ -51,14 +51,13 @@ const styles = StyleSheet.create({
         color: '#fff',
         fontSize: 22,
         fontWeight: '900',
-        marginBottom: 5,
     },
     sub: {
         color: '#fff',
         fontSize: 12,
         opacity: 0.9,
         lineHeight: 18,
-        marginBottom: 15,
+        marginBottom:5,
         width: '80%',
     },
     bold: {
@@ -66,7 +65,7 @@ const styles = StyleSheet.create({
     },
     btn: {
         backgroundColor: '#fff',
-        paddingVertical: 8,
+        paddingVertical: 6,
         paddingHorizontal: 16,
         borderRadius: 8,
         alignSelf: 'flex-start',

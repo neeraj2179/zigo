@@ -36,7 +36,7 @@ export default function LocationCard({ entry, index, type, onPress, showBottomCo
                     <Ionicons
                         name={isSet ? "checkmark-circle" : "chevron-forward"}
                         size={18}
-                        color={isSet ? Colors.primary : "#9CA3AF"}
+                        color={isSet ? Colors.accent : "#9CA3AF"}
                     />
                 </View>
             </TouchableOpacity>
@@ -64,7 +64,7 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
     },
     cardSelected: {
-        borderColor: '#DCFCE7',
+        borderColor: Colors.accent,
         backgroundColor: '#F7FFF9'
     },
     cardInner: {

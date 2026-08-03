@@ -16,6 +16,7 @@ import {
 } from 'react-native';
 import splashLogo from '../assets/TheamLogo.jpeg';
 import { authApi } from '../src/services/authApi';
+import { customerApi } from '../src/services/customerApi';
 import { useAuthStore } from '../src/store/useAuthStore';
 
 export default function OTPScreen() {
@@ -39,8 +40,25 @@ export default function OTPScreen() {
     }, [testOtp]);
 
     const handleChange = (text: string, index: number) => {
+        // Handle Paste (multiple characters at once)
+        if (text.length > 1) {
+            const pastedText = text.replace(/[^0-9]/g, '').slice(0, 6 - index);
+            if (!pastedText) return;
+
+            const newOtp = [...otp];
+            for (let i = 0; i < pastedText.length; i++) {
+                newOtp[index + i] = pastedText[i];
+            }
+            setOtp(newOtp);
+
+            const nextIndex = Math.min(index + pastedText.length, 5);
+            inputs.current[nextIndex]?.focus();
+            return;
+        }
+
+        // Handle single character
         const newOtp = [...otp];
-        newOtp[index] = text;
+        newOtp[index] = text.replace(/[^0-9]/g, '');
         setOtp(newOtp);
 
         if (text.length !== 0 && index < 5) {
@@ -59,20 +77,25 @@ export default function OTPScreen() {
             setLoading(true);
             try {
                 const otpString = otp.join('');
-                // const response = await authApi.verifyOtp(mobile, otpString);
-                // console.log('response', response);
+                const response = await authApi.verifyOtp(mobile, otpString);
+                console.log('response', response);
 
-                // // For verify-otp, the response is the direct JWT object
-                // if (response && response.accessToken) {
-                //     const { accessToken, refreshToken } = response;
-                //     setAuth(accessToken, refreshToken);
-                //     router.replace('/home');
-                // } else {
-                //     Alert.alert('Error', 'Invalid OTP or session expired');
-                // }
+                if (response && response.accessToken) {
+                    const { accessToken, refreshToken } = response;
+                    setAuth(accessToken, refreshToken);
 
-                setAuth('dummy-access-token', 'dummy-refresh-token');
-                router.replace('/home');
+                    // Check if customer profile exists
+                    try {
+                        await customerApi.getProfile();
+                        // Profile exists, go to home
+                        router.replace('/home');
+                    } catch {
+                        // No profile — first-time user
+                        router.replace('/create-profile');
+                    }
+                } else {
+                    Alert.alert('Error', 'Invalid OTP or session expired');
+                }
             } catch (error: any) {
                 Alert.alert('Error', error.message || 'Verification failed');
             } finally {
@@ -84,15 +107,12 @@ export default function OTPScreen() {
     const handleResend = async () => {
         setResending(true);
         try {
-            // const response = await authApi.sendOtp(mobile);
-            // if (response.success) {
-            //     Alert.alert('Success', 'OTP resent successfully');
-            //     if (response.data) {
-            //         setOtp(response.data.split(''));
-            //     }
-            // }
-            Alert.alert('Success', 'OTP resent successfully');
-            setOtp(['1', '2', '3', '4', '5', '6']);
+            const response = await authApi.sendOtp(mobile);
+            if (response && response.message) {
+                Alert.alert('Success', 'OTP resent successfully');
+                // In a real app we don't return the OTP in the response, we wait for SMS
+                setOtp(['', '', '', '', '', '']);
+            }
         } catch (error: any) {
             Alert.alert('Error', error.message || 'Failed to resend OTP');
         } finally {
@@ -120,7 +140,7 @@ export default function OTPScreen() {
                                 key={index}
                                 ref={(el) => { inputs.current[index] = el; }}
                                 style={[styles.otpInput, digit !== '' && styles.otpInputFilled]}
-                                maxLength={1}
+                                maxLength={6}
                                 keyboardType="number-pad"
                                 value={digit}
                                 onChangeText={(text) => handleChange(text, index)}
@@ -145,7 +165,7 @@ export default function OTPScreen() {
 
                     <TouchableOpacity onPress={handleResend} disabled={resending}>
                         {resending ? (
-                            <ActivityIndicator color="#22C55E" size="small" />
+                            <ActivityIndicator color="#025EE5" size="small" />
                         ) : (
                             <Text style={styles.resendText}>{t('resend')}</Text>
                         )}
@@ -203,16 +223,16 @@ const styles = StyleSheet.create({
         height: 50,
         borderRadius: 12,
         borderWidth: 1,
-        borderColor: '#22C55E',
+        borderColor: '#025EE5',
         textAlign: 'center',
         fontSize: 24,
         fontWeight: '900',
         color: '#111827',
-        backgroundColor: '#F0FDF4',
+        backgroundColor: '#EBF3FF',
     },
     otpInputFilled: {
-        borderColor: '#22C55E',
-        backgroundColor: '#F0FDF4',
+        borderColor: '#C8FF00',
+        backgroundColor: '#EBF3FF',
     },
     verifyBtn: {
         width: '100%',
@@ -228,15 +248,15 @@ const styles = StyleSheet.create({
         elevation: 3,
     },
     btnActive: {
-        backgroundColor: '#22C55E',
+        backgroundColor: '#C8FF00',
     },
     btnDisabled: {
-        backgroundColor: '#DCFCE7',
+        backgroundColor: '#B3D4FF',
         shadowOpacity: 0,
         elevation: 0,
     },
     verifyBtnText: {
-        color: '#fff',
+        color: '#06245F',
         fontSize: 16,
         fontWeight: '900',
         letterSpacing: 1,
@@ -244,7 +264,7 @@ const styles = StyleSheet.create({
     resendText: {
         fontSize: 16,
         fontWeight: '700',
-        color: '#22C55E',
+        color: '#025EE5',
         marginTop: 5,
     },
 });

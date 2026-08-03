@@ -141,7 +141,7 @@ const styles = StyleSheet.create({
     },
     selectedCard: {
         borderColor: Colors.primary,
-        backgroundColor: '#F0FDF4',
+        backgroundColor: '#EBF3FF',
     },
     iconCircle: {
         width: 44,

@@ -2,6 +2,7 @@ import React, { useMemo, useRef } from 'react';
 import { StyleSheet, View, ActivityIndicator, Platform } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { OLA_MAPS_API_KEY } from '../constants/mapConfig';
+import { MapIcons } from '../constants/MapIconsBase64';
 
 interface LocationPoint {
   id: string;
@@ -12,9 +13,15 @@ interface Props {
   pickups: LocationPoint[];
   drops: LocationPoint[];
   sheetCoverage?: number;
+  selectedVehicleCategory?: string;
+  vehicleImageUri?: string;
+  /** Number of real vehicles from the API — controls how many map markers are shown */
+  vehicleCount?: number;
+  /** Live rider location for tracking screen */
+  riderLocation?: { lat: number; lng: number } | null;
 }
 
-export default function RoutePreviewMap({ pickups, drops, sheetCoverage = 0.45 }: Props) {
+export default function RoutePreviewMap({ pickups, drops, sheetCoverage = 0.70, selectedVehicleCategory = "", vehicleImageUri = "", vehicleCount = 1, riderLocation = null }: Props) {
     const webViewRef = useRef<WebView>(null);
 
     const pickupPoints = useMemo(() =>
@@ -34,6 +41,11 @@ export default function RoutePreviewMap({ pickups, drops, sheetCoverage = 0.45 }
       const dj = JSON.stringify(dropPoints);
       const aj = JSON.stringify(allPoints);
       const sc = sheetCoverage;
+      const vc = JSON.stringify(selectedVehicleCategory);
+      const vUri = JSON.stringify(vehicleImageUri);
+      const vCount = Math.max(1, vehicleCount); // at least 1, never more than 5
+      const rLoc = JSON.stringify(riderLocation);
+      const mapIconsJson = JSON.stringify(MapIcons);
 
       return `<!DOCTYPE html>
 <html>
@@ -66,12 +78,17 @@ export default function RoutePreviewMap({ pickups, drops, sheetCoverage = 0.45 }
   var DROPS   = ${dj};
   var ALL     = ${aj};
   var SHEET   = ${sc};
+  var VC      = ${vc};
+  var VURI    = ${vUri};
+  var VEHICLE_COUNT = ${vCount};
+  var RIDER_LOC = ${rLoc};
+  var MAP_ICONS = ${mapIconsJson};
 
   function makePinEl(name, isPickup){
     var w=document.createElement('div'); w.className='pin';
     var lbl=document.createElement('div'); lbl.className='pin-label';
     lbl.textContent=name||(isPickup?'Pickup':'Drop');
-    var color=isPickup?'#22C55E':'#EF4444';
+    var color=isPickup?'#025EE5':'#EF4444';
     var ico=document.createElement('div');
     ico.innerHTML='<svg width="22" height="28" viewBox="0 0 22 28">'
       +'<path d="M11 0C5 0 0 5 0 11c0 8 11 17 11 17S22 19 22 11C22 5 17 0 11 0z"'
@@ -122,61 +139,127 @@ export default function RoutePreviewMap({ pickups, drops, sheetCoverage = 0.45 }
     if(!_map){ log('_fitRoute: no map'); return; }
     if(_allCoords.length === 0){ log('_fitRoute: no coords'); return; }
 
-    // Compute bounding box of all coordinates
-    var lngs = _allCoords.map(function(c){ return c[0]; });
-    var lats  = _allCoords.map(function(c){ return c[1]; });
-    var minLng = Math.min.apply(null, lngs);
-    var maxLng = Math.max.apply(null, lngs);
-    var minLat = Math.min.apply(null, lats);
-    var maxLat = Math.max.apply(null, lats);
-
-    var lngSpan = Math.max(maxLng - minLng, 0.002) * 1.4; // 40% buffer
-    var latSpan = Math.max(maxLat - minLat, 0.002) * 1.4;
+    var bounds = new maplibregl.LngLatBounds();
+    _allCoords.forEach(function(c){ bounds.extend(c); });
 
     var H = window.innerHeight;
-    var W = window.innerWidth;
+    var maxBottom = H - 120; // Ensure at least 120px of map is always mathematically calculable
+    var bottomPad = Math.min((H * SHEET) + 30, maxBottom); 
+    var topPad = Math.max(90, (H - bottomPad) * 0.2); // 20% of remaining space for top
 
-    // Available viewport ABOVE the sheet (minus top padding for header)
-    var availH = H * (1 - SHEET) - 90;
-    var availW = W - 80;
-
-    // Compute zoom to fit the span in the available viewport
-    // At zoom z: tile = 256px, 1 degree lng = (256 * 2^z / 360) px
-    var TILE = 256;
-    var zLng = Math.log2(availW * 360 / (TILE * lngSpan));
-    var zLat = Math.log2(availH * 180 / (TILE * latSpan)); // approx for small spans
-    var zoom = Math.min(zLng, zLat);
-    zoom = Math.max(9, Math.min(15, zoom));
-
-    // Center of the route
-    var centerLng = (minLng + maxLng) / 2;
-    var centerLat = (minLat + maxLat) / 2;
-
-    // Shift center SOUTH so the route appears in the VISIBLE top portion
-    // The sheet covers bottom SHEET% → visual center of visible area is at (1-SHEET)/2 from top
-    // vs the map's true center at 50% → we need to offset by SHEET/2 of screen height southward
-    var pxPerDegLat = TILE * Math.pow(2, zoom) / 360;
-    var southOffset = (H * SHEET / 2) / pxPerDegLat; // degrees to shift south
-    var adjustedLat  = centerLat - southOffset;
-
-    log('easeTo center=['+centerLng.toFixed(5)+','+adjustedLat.toFixed(5)+'] zoom='+zoom.toFixed(2));
-
-      _map.easeTo({
-        center: [centerLng, adjustedLat],
-        zoom: zoom,
-        duration: 700
-      });
-    };
+    _map.fitBounds(bounds, {
+      padding: {
+        top: topPad,
+        bottom: bottomPad,
+        left: 30,
+        right: 30
+      },
+      duration: 1000,
+      maxZoom: 15
+    });
+  };
 
     window.addEventListener('message', function(e) {
       try {
         var data = JSON.parse(e.data);
-        if (data.type === 'SET_SHEET_COVERAGE') {
-          SHEET = data.coverage;
+        if (data.type === 'UPDATE_STATE') {
+          var changed = false;
+          if (data.coverage !== undefined) SHEET = data.coverage;
+          if (data.vehicleCount !== undefined && data.vehicleCount !== VEHICLE_COUNT) {
+            VEHICLE_COUNT = data.vehicleCount;
+            changed = true;
+          }
+          if (data.vehicleCategory !== undefined && data.vehicleCategory !== VC) {
+            VC = data.vehicleCategory;
+            changed = true;
+          }
+          if (data.vehicleImageUri !== undefined && data.vehicleImageUri !== VURI) {
+            VURI = data.vehicleImageUri;
+            changed = true;
+          }
+          if (data.riderLocation !== undefined && JSON.stringify(data.riderLocation) !== JSON.stringify(RIDER_LOC)) {
+            RIDER_LOC = data.riderLocation;
+            changed = true;
+          }
+          if (changed) {
+            window._renderDummies();
+          }
           window._fitRoute();
         }
       } catch (err) {}
     });
+
+    var dummyMarkers = [];
+    window._renderDummies = function() {
+      dummyMarkers.forEach(function(m){ m.remove(); });
+      dummyMarkers = [];
+      if(!VC || PICKUPS.length === 0 || !ALL[0]) return;
+
+      var center = ALL[0];
+      var is2W = VC.indexOf('2 Wheeler') > -1;
+      var is3W = VC.indexOf('3 Wheeler') > -1;
+      var isTrk = VC.indexOf('Truck') > -1;
+
+      // Pick the right base64 icon from user's original images
+      var iconSrc = MAP_ICONS.truck;
+      if (is2W) iconSrc = MAP_ICONS.bike;
+      else if (is3W) iconSrc = MAP_ICONS.auto;
+      else iconSrc = MAP_ICONS.truck;
+
+      var vehicles = [];
+
+      if (RIDER_LOC) {
+        // If live tracking rider location is provided, render exactly 1 marker there
+        vehicles.push({ 
+          dx: RIDER_LOC.lng - center.lng, 
+          dy: RIDER_LOC.lat - center.lat, 
+          rot: 0 // We could use heading if available
+        });
+      } else {
+        // Possible positions for dummy markers (up to 5 spread around pickup)
+        var allPositions = [
+          { dx: -0.006, dy:  0.008, rot: 30  },
+          { dx:  0.010, dy:  0.004, rot: 145 },
+          { dx: -0.003, dy: -0.007, rot: 260 },
+          { dx:  0.008, dy: -0.004, rot: 85  },
+          { dx: -0.010, dy:  0.001, rot: 195 },
+        ];
+        // Only show as many markers as real vehicles returned by the API
+        var count = Math.min(VEHICLE_COUNT, allPositions.length);
+        vehicles = allPositions.slice(0, count);
+      }
+
+      for(var i=0; i<vehicles.length; i++){
+        var v = vehicles[i];
+
+        // Outer container - MapLibre controls this element's transform
+        var el = document.createElement('div');
+        el.style.width = '64px';
+        el.style.height = '64px';
+        el.style.pointerEvents = 'none';
+
+        // Inner wrapper - we control rotation here since MapLibre won't touch it
+        var inner = document.createElement('div');
+        inner.style.width = '100%';
+        inner.style.height = '100%';
+        inner.style.transform = 'rotate(' + v.rot + 'deg)';
+        inner.style.filter = 'drop-shadow(0px 3px 5px rgba(0,0,0,0.35))';
+
+        var img = document.createElement('img');
+        img.src = iconSrc;
+        img.style.width = '100%';
+        img.style.height = '100%';
+        img.style.objectFit = 'contain';
+
+        inner.appendChild(img);
+        el.appendChild(inner);
+
+        var m = new maplibregl.Marker({element: el})
+                 .setLngLat([center.lng + v.dx, center.lat + v.dy])
+                 .addTo(_map);
+        dummyMarkers.push(m);
+      }
+    };
 
 
   var retries=0;
@@ -229,10 +312,11 @@ export default function RoutePreviewMap({ pickups, drops, sheetCoverage = 0.45 }
           _map.addSource('rt',{type:'geojson',data:{type:'Feature',properties:{},geometry:{type:'LineString',coordinates:coords}}});
           _map.addLayer({id:'rt-line',type:'line',source:'rt',
             layout:{'line-join':'round','line-cap':'round'},
-            paint:{'line-color':'#22C55E','line-width':5,'line-opacity':0.85}});
+            paint:{'line-color':'#025EE5','line-width':5,'line-opacity':0.85}});
         }
 
         log('coords collected: '+_allCoords.length);
+        window._renderDummies();
         window._fitRoute();
         log('map ready');
       });
@@ -246,15 +330,19 @@ export default function RoutePreviewMap({ pickups, drops, sheetCoverage = 0.45 }
 </html>`;
     }, [pickupPoints, dropPoints, allPoints, sheetCoverage]);
 
-  // -- Sync sheetCoverage changes from parent to WebView --
+  // -- Sync sheetCoverage and vehicle changes from parent to WebView --
   React.useEffect(() => {
     if (webViewRef.current) {
       webViewRef.current.postMessage(JSON.stringify({
-        type: 'SET_SHEET_COVERAGE',
-        coverage: sheetCoverage
+        type: 'UPDATE_STATE',
+        coverage: sheetCoverage,
+        vehicleCategory: selectedVehicleCategory,
+        vehicleImageUri: vehicleImageUri,
+        vehicleCount: Math.max(1, vehicleCount),
+        riderLocation: riderLocation,
       }));
     }
-  }, [sheetCoverage]);
+  }, [sheetCoverage, selectedVehicleCategory, vehicleImageUri, vehicleCount, riderLocation]);
 
     const onMessage = (event: any) => {
       try {
@@ -283,7 +371,7 @@ export default function RoutePreviewMap({ pickups, drops, sheetCoverage = 0.45 }
           androidLayerType="hardware"
           renderLoading={() => (
             <View style={styles.loading}>
-              <ActivityIndicator color="#22C55E" size="large" />
+              <ActivityIndicator color="#025EE5" size="large" />
             </View>
           )}
         />

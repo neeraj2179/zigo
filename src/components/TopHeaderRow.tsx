@@ -1,64 +1,38 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useState } from 'react';
-import { useTranslation } from 'react-i18next';
-import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import BusinessIcon from '../../assets/businessIcon.png';
-import UserIcon from '../../assets/userIcon.png';
+import React from 'react';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+
+import { useBookingStore } from '../store/useBookingStore';
 
 export default function TopHeaderRow() {
-    const { t } = useTranslation();
-    const [activeTab, setActiveTab] = useState('business');
+    const { cityName, zoneName, pickups } = useBookingStore();
+
+    const pickupLoc = pickups[0]?.location;
+    const fallbackLocation = pickupLoc ? (pickupLoc.name || pickupLoc.address) : '';
+    const locationLabel = cityName || zoneName || fallbackLocation || 'Pick your service location';
 
     return (
         <View style={styles.topRow}>
-            <View style={styles.modeWrapper}>
-                <View style={styles.iconPill}>
-                    <TouchableOpacity
-                        activeOpacity={0.8}
-                        onPress={() => setActiveTab('business')}
-                        style={[
-                            styles.tabIconWrap,
-                            activeTab === 'business' && styles.tabActive,
-                        ]}
-                    >
-                        <Image
-                            source={BusinessIcon}
-                            style={[
-                                styles.icon,
-                                activeTab === 'business' && styles.iconActive,
-                            ]}
-                        />
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                        activeOpacity={0.8}
-                        onPress={() => setActiveTab('personal')}
-                        style={[
-                            styles.tabIconWrap,
-                            activeTab === 'personal' && styles.tabActive,
-                        ]}
-                    >
-                        <Image
-                            source={UserIcon}
-                            style={[
-                                styles.icon,
-                                activeTab === 'personal' && styles.iconActive,
-                            ]}
-                        />
-                    </TouchableOpacity>
+            {/* Left Side: Location */}
+            <TouchableOpacity style={styles.locationLeftContainer}>
+                <View style={styles.locationIconCircle}>
+                    <Ionicons name="location" size={20} color="#025EE5" />
                 </View>
-                <Text style={styles.businessText}>
-                    {activeTab === 'business' ? t('businessPill') : t('personalPill')}
-                </Text>
-            </View>
-
-            {/* WALLET / BALANCE */}
-            <View style={styles.walletBtn}>
-                <View style={styles.walletIconWrap}>
-                    <Ionicons name="wallet" size={14} color="#047D24" />
+                <View style={styles.locationTextContainer}>
+                    <View style={styles.locationTitleRow}>
+                        <Text style={styles.locationTitleMain}>Home</Text>
+                        <Ionicons name="chevron-down" size={16} color="#000" style={{ marginLeft: 4 }} />
+                    </View>
+                    <Text style={styles.locationSubText} numberOfLines={1}>
+                        {locationLabel}
+                    </Text>
                 </View>
-                <Text style={styles.walletText}>0.00</Text>
-            </View>
+            </TouchableOpacity>
+
+            {/* Right Side: Profile */}
+            <TouchableOpacity style={styles.profileBtn}>
+                <Ionicons name="person-outline" size={20} color="#000" />
+            </TouchableOpacity>
         </View>
     );
 }
@@ -71,69 +45,48 @@ const styles = StyleSheet.create({
         paddingHorizontal: 16,
         paddingBottom: 10,
     },
-    modeWrapper: {
+    locationLeftContainer: {
         flexDirection: 'row',
         alignItems: 'center',
+        flex: 1,
+        paddingRight: 16,
     },
-    iconPill: {
-        flexDirection: 'row',
-        backgroundColor: '#fff',
-        borderRadius: 14,
-        padding: 4,
-        borderWidth: 1,
-        borderColor: '#EFEFEF',
-        marginRight: 10,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.05,
-        shadowRadius: 5,
-        elevation: 2,
-    },
-    tabIconWrap: {
-        width: 36,
-        height: 36,
-        borderRadius: 10,
+    locationIconCircle: {
+        width: 44,
+        height: 44,
+        borderRadius: 22,
+        backgroundColor: '#EBF3FF',
         alignItems: 'center',
         justifyContent: 'center',
+        marginRight: 12,
     },
-    tabActive: {
-        backgroundColor: '#000',
+    locationTextContainer: {
+        flex: 1,
+        justifyContent: 'center',
     },
-    icon: {
-        width: 20,
-        height: 20,
-        tintColor: '#000',
-        resizeMode: 'contain',
-    },
-    iconActive: {
-        tintColor: '#fff',
-    },
-    businessText: {
-        fontSize: 22,
-        fontWeight: '900',
-        color: '#000',
-    },
-    walletBtn: {
+    locationTitleRow: {
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: '#fff',
-        borderRadius: 20,
-        paddingVertical: 8,
-        paddingHorizontal: 14,
+    },
+    locationTitleMain: {
+        fontSize: 18,
+        fontWeight: '800',
+        color: '#111',
+    },
+    locationSubText: {
+        fontSize: 13,
+        color: '#777',
+        marginTop: 2,
+    },
+    profileBtn: {
+        width: 44,
+        height: 44,
+        borderRadius: 22,
         borderWidth: 1,
-        borderColor: '#EFEFEF',
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.05,
-        shadowRadius: 5,
-        elevation: 2,
-    },
-    walletIconWrap: {
-        marginRight: 6,
-    },
-    walletText: {
-        fontSize: 16,
-        fontWeight: '900',
-        color: '#047D24',
+        borderColor: '#E0E0E0',
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: '#fff',
     },
 });
+

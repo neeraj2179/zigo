@@ -29,28 +29,20 @@ export default function LoginScreen() {
         if (phone.length === 10) {
             setLoading(true);
             try {
-                // const response = await authApi.sendOtp(phone);
-                // console.log('response', response);
+                const response = await authApi.sendOtp(phone);
+                console.log('response', response);
 
-                // if (response.success) {
-                //     router.push({
-                //         pathname: '/otp',
-                //         params: {
-                //             mobile: phone,
-                //             testOtp: response.data
-                //         }
-                //     });
-                // } else {
-                //     Alert.alert('Error', response.message || 'Failed to send OTP');
-                // }
-
-                router.push({
-                    pathname: '/otp',
-                    params: {
-                        mobile: phone,
-                        testOtp: '123456'
-                    }
-                });
+                if (response && response.message) {
+                    router.push({
+                        pathname: '/otp',
+                        params: {
+                            mobile: phone,
+                            testOtp: '' // Remove hardcoded OTP in prod
+                        }
+                    });
+                } else {
+                    Alert.alert('Error', 'Failed to send OTP');
+                }
             } catch (error: any) {
                 Alert.alert('Error', error.message || 'Something went wrong');
             } finally {
@@ -177,22 +169,22 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'center',
         marginBottom: 30,
-        shadowColor: '#22C55E',
+        shadowColor: '#C8FF00',
         shadowOffset: { width: 0, height: 4 },
         shadowOpacity: 0.2,
         shadowRadius: 12,
         elevation: 6,
     },
     btnActive: {
-        backgroundColor: '#22C55E',
+        backgroundColor: '#C8FF00',
     },
     btnDisabled: {
-        backgroundColor: '#DCFCE7',
+        backgroundColor: '#B3D4FF',
         shadowOpacity: 0,
         elevation: 0,
     },
     continueBtnText: {
-        color: '#fff',
+        color: '#06245F',
         fontSize: 16,
         fontWeight: '900',
         letterSpacing: 1.2,

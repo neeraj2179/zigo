@@ -37,14 +37,14 @@ export default function BusinessServices() {
 const styles = StyleSheet.create({
     container: {
         paddingHorizontal: 20,
-        marginTop: 30,
+        marginTop:10,
         paddingBottom: 40,
     },
     title: {
-        fontSize: 22,
-        fontWeight: '900',
+        fontSize:19,
+        fontWeight: '500',
         color: '#333',
-        marginBottom: 20,
+        marginBottom:5,
     },
     titleLight: {
         fontWeight: '400',

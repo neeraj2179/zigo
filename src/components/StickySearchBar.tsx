@@ -3,10 +3,13 @@ import { useRouter } from 'expo-router';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useLocationStatus } from '../hooks/useLocationStatus';
+import { Colors } from '../constants/Colors';
 
 export default function StickySearchBar() {
     const { t } = useTranslation();
     const router = useRouter();
+    const isLocationEnabled = useLocationStatus();
 
     return (
         <View style={styles.container}>
@@ -16,10 +19,14 @@ export default function StickySearchBar() {
                 onPress={() => router.push('/route-planner')}
             >
                 <View style={styles.searchLeft}>
-                    <View style={styles.locDotWrap}>
-                        <View style={styles.locDot} />
-                    </View>
-                    <Text style={styles.searchPlaceholder}>{t('whereTo')}</Text>
+                    <Ionicons 
+                        name="location" 
+                        size={24} 
+                        color={isLocationEnabled ? Colors.danger : Colors.primary} 
+                    />
+                    <Text style={styles.searchPlaceholder}>
+                        {isLocationEnabled ? t('whereTo') : t('whereToPickup')}
+                    </Text>
                 </View>
                 <Ionicons name="search" size={24} color="#000" />
             </TouchableOpacity>
@@ -35,12 +42,12 @@ const styles = StyleSheet.create({
     },
     searchBar: {
         backgroundColor: '#fff',
-        borderRadius: 12,
-        height: 56,
+        borderRadius: 10,
+        height: 50,
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
-        paddingHorizontal: 18,
+        paddingHorizontal: 15,
         shadowColor: '#000',
         shadowOffset: { width: 0, height: 10 },
         shadowOpacity: 0.12,
@@ -52,19 +59,17 @@ const styles = StyleSheet.create({
     searchLeft: {
         flexDirection: 'row',
         alignItems: 'center',
-    },
-    locDotWrap: {
-        marginRight: 12,
+        gap: 10,
     },
     locDot: {
         width: 14,
         height: 14,
         borderRadius: 7,
-        backgroundColor: '#047D24',
+        backgroundColor: '#025EE5',
     },
     searchPlaceholder: {
-        fontSize: 18,
-        fontWeight: '600',
-        color: '#444',
+        fontSize: 17,
+        fontWeight: '400',
+        color: Colors.textSecondary,
     },
 });

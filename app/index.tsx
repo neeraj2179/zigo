@@ -2,15 +2,15 @@ import { LinearGradient } from 'expo-linear-gradient';
 import * as Location from 'expo-location';
 import { router } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Dimensions, StyleSheet, View } from 'react-native';
-import splashLogo from '../assets/homeLogo.png';
+import { Animated, Dimensions, Easing, Image, StyleSheet, Text, View } from 'react-native';
+import moveLogo from '../assets/move-logo.png';
 import { useBookingStore } from '../src/store/useBookingStore';
 import { useLanguageStore } from '../src/store/useLanguageStore';
 import { useAuthStore } from '../src/store/useAuthStore';
 
-const { width } = Dimensions.get('window');
+const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
-const MIN_SPLASH_MS = 2000;
+const MIN_SPLASH_MS = 3200; // Extended for premium animation
 
 /** Resolves once zustand-persist has finished loading from AsyncStorage */
 function waitForRehydration(): Promise<void> {
@@ -48,41 +48,67 @@ function waitForRehydration(): Promise<void> {
 }
 
 export default function Splash() {
-  const [loading, setLoading] = useState(true);
+  // Logo animations (matching zigo-now premium splash)
+  const logoScale = useRef(new Animated.Value(0.2)).current;      // Start at 20% scale
+  const logoOpacity = useRef(new Animated.Value(0)).current;      // Start invisible
 
-  // Animation values
-  const logoOpacity = useRef(new Animated.Value(0)).current;
-  const logoScale = useRef(new Animated.Value(0.8)).current;
+  // Tagline animations
+  const taglineOpacity = useRef(new Animated.Value(0)).current;   // Start invisible
+  const taglineSlide = useRef(new Animated.Value(20)).current;    // Start 20px below
+
+  // Exit animation
+  const exitOpacity = useRef(new Animated.Value(1)).current;
 
   const setPickups = useBookingStore(state => state.setPickups);
   const initializeLanguage = useLanguageStore(state => state.initializeLanguage);
 
   useEffect(() => {
     initializeLanguage();
-    // Start splash animation
-    Animated.parallel([
-      Animated.timing(logoOpacity, {
-        toValue: 1,
-        duration: 1000,
-        useNativeDriver: true,
-      }),
-      Animated.spring(logoScale, {
-        toValue: 1,
-        friction: 4,
-        useNativeDriver: true,
-      })
-    ]).start();
 
+    // 0.30s - Logo appears small first, then grows big
+    const logoTimer = setTimeout(() => {
+      Animated.sequence([
+        // Step 1: Fade in the small logo
+        Animated.timing(logoOpacity, {
+          toValue: 1,
+          duration: 400,
+          useNativeDriver: true,
+        }),
+        // Step 2: Scale it up to a big logo VERY slowly and smoothly
+        Animated.timing(logoScale, {
+          toValue: 1,
+          duration: 1500,     // 1.5 seconds for a slow, premium zoom
+          easing: Easing.out(Easing.exp), // Smooth deceleration
+          useNativeDriver: true,
+        }),
+      ]).start();
+    }, 300);
+
+    // 1.50s - Tagline fades in and slides up slowly
+    const taglineTimer = setTimeout(() => {
+      Animated.parallel([
+        Animated.timing(taglineOpacity, {
+          toValue: 1,
+          duration: 600,      // Slower fade for text
+          useNativeDriver: true,
+        }),
+        Animated.timing(taglineSlide, {
+          toValue: 0,
+          duration: 600,      // Slower slide up
+          useNativeDriver: true,
+        }),
+      ]).start();
+    }, 1500);
+
+    // Navigation logic runs in parallel
     async function checkAndRequestPermission() {
       try {
-        // Run minimum splash delay and rehydration wait simultaneously
         const [permResult] = await Promise.all([
           Location.getForegroundPermissionsAsync(),
           waitForRehydration(),
           new Promise<void>(r => setTimeout(r, MIN_SPLASH_MS)),
         ]);
 
-        // Store is guaranteed to be rehydrated by now
         const { isLanguageSelected } = useLanguageStore.getState();
         const { isAuthenticated } = useAuthStore.getState();
 
@@ -91,18 +117,20 @@ export default function Splash() {
             nextPath = isAuthenticated ? '/home' : '/login';
         }
 
-        // Navigate immediately — don't block on location fetch
         if (permResult.status !== 'granted') {
-          // Request permission without waiting for GPS result
           Location.requestForegroundPermissionsAsync().then(({ status }) => {
             if (status === 'granted') fetchAndSetDefaultLocation();
           });
         } else {
-          // Already granted — fetch in background
           fetchAndSetDefaultLocation();
         }
 
-        router.replace(nextPath);
+        // Fade out entire splash then navigate
+        Animated.timing(exitOpacity, {
+          toValue: 0,
+          duration: 500,
+          useNativeDriver: true,
+        }).start(() => router.replace(nextPath));
       } catch (e) {
         console.warn('Error in permission flow:', e);
         router.replace('/select-language');
@@ -110,6 +138,11 @@ export default function Splash() {
     }
 
     checkAndRequestPermission();
+
+    return () => {
+      clearTimeout(logoTimer);
+      clearTimeout(taglineTimer);
+    };
   }, []);
 
   const fetchAndSetDefaultLocation = async () => {
@@ -142,101 +175,68 @@ export default function Splash() {
   };
 
   return (
-    <View style={styles.splashContainer}>
+    <Animated.View style={[styles.overlay, { opacity: exitOpacity }]}>
       <LinearGradient
-        colors={['#047D24', '#059669']}
-        style={styles.background}
+        colors={['#0000FF', '#0000FF']}
+        style={styles.gradient}
       >
-        <Animated.Image
-          source={splashLogo}
-          style={[
-            styles.logo,
-            {
+        <View style={styles.center}>
+          {/* Move Logo - Neon green text */}
+          <Animated.View
+            style={{
               opacity: logoOpacity,
-              transform: [{ scale: logoScale }]
-            }
-          ]}
-          resizeMode="contain"
-        />
+              transform: [{ scale: logoScale }],
+            }}
+          >
+            <Image
+              source={moveLogo}
+              style={styles.logo}
+              resizeMode="contain"
+            />
+          </Animated.View>
+
+          {/* Tagline: "2 WHEELERS | 3 WHEELERS | TRUCKS" */}
+          <Animated.View
+            style={{
+              opacity: taglineOpacity,
+              transform: [{ translateY: taglineSlide }],
+              marginTop: -20,
+            }}
+          >
+            <Text style={styles.tagline}>
+              2 WHEELERS  |  3 WHEELERS  |  TRUCKS
+            </Text>
+          </Animated.View>
+        </View>
       </LinearGradient>
-    </View>
+    </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
-  splashContainer: {
+  overlay: {
     flex: 1,
+  },
+  gradient: {
+    flex: 1,
+  },
+  center: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingBottom: '15%',
   },
   logo: {
-    width: 80,
-    height: 50,
+    width: SCREEN_WIDTH * 0.90,
+    height: SCREEN_WIDTH * 0.28,
   },
-  container: {
-    flex: 1,
-  },
-  background: {
-    flex: 1,
-    paddingHorizontal: 30,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  content: {
-    width: '100%',
-    alignItems: 'center',
-  },
-  iconCircle: {
-    width: 100,
-    height: 100,
-    borderRadius: 50,
-    backgroundColor: '#fff',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 30,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 10,
-    elevation: 3,
-  },
-  title: {
-    fontSize: 26,
-    fontWeight: '900',
-    color: '#fff',
-    marginBottom: 16,
-    textAlign: 'center',
-  },
-  subtitle: {
-    fontSize: 15,
-    color: 'rgba(255, 255, 255, 0.85)',
-    textAlign: 'center',
-    lineHeight: 22,
-    marginBottom: 50,
-  },
-  enableBtn: {
-    backgroundColor: '#F7FF00',
-    width: '100%',
-    paddingVertical: 18,
-    borderRadius: 16,
-    alignItems: 'center',
-    marginBottom: 20,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.15,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  enableBtnText: {
-    color: '#047D24',
-    fontSize: 18,
-    fontWeight: '900',
-  },
-  notNowBtn: {
-    padding: 10,
-  },
-  notNowText: {
-    color: '#fff',
-    fontSize: 14,
+  tagline: {
+    color: '#FFFFFF',
+    width: SCREEN_WIDTH * 0.90,
     fontWeight: '700',
-    opacity: 0.7,
+    textAlign: 'center',
+    fontSize: 13,
+    letterSpacing: 2.5,
+    opacity: 0.9,
   },
-});
+});

@@ -2,7 +2,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Location from 'expo-location';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { RECENT_SEARCHES } from '../src/constants/locations';
+import { customerApi, SavedAddress } from '../src/services/customerApi';
+import { bookingApi } from '../src/services/bookingApi';
 import { useTranslation } from 'react-i18next';
 import {
     ActivityIndicator,
@@ -19,8 +20,6 @@ import { Colors } from '../src/constants/Colors';
 import { OlaPlacePrediction, getPlaceDetails, searchPlaces, reverseGeocode } from '../src/services/olaMapsApi';
 import { useBookingStore } from '../src/store/useBookingStore';
 
-// Using shared RECENT_SEARCHES as constant fallback
-const RECENT_LOCATIONS = RECENT_SEARCHES;
 
 export default function LocationSearchScreen() {
     const router = useRouter();
@@ -36,8 +35,27 @@ export default function LocationSearchScreen() {
     const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     const isPickup = locationType === 'pickup';
-    const accentColor = isPickup ? '#22C55E' : '#EF4444';
-    const accentBg = isPickup ? '#F0FDF4' : '#FEF2F2';
+    const accentColor = isPickup ? '#025EE5' : '#EF4444';
+    const accentBg = isPickup ? '#EBF3FF' : '#FEF2F2';
+
+    const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([]);
+    const [recentLocations, setRecentLocations] = useState<any[]>([]);
+
+    useEffect(() => {
+        const fetchInitial = async () => {
+            try {
+                const [savedRes, recentRes] = await Promise.all([
+                    customerApi.getSavedAddresses(),
+                    bookingApi.getRecentLocations(10)
+                ]);
+                if (savedRes) setSavedAddresses(Array.isArray(savedRes) ? savedRes : []);
+                if (recentRes) setRecentLocations(Array.isArray(recentRes) ? recentRes : []);
+            } catch (err) {
+                console.error('Error fetching locations:', err);
+            }
+        };
+        fetchInitial();
+    }, []);
 
     // ── Debounced live search ──────────────────────────────────────────────────
     useEffect(() => {
@@ -123,8 +141,7 @@ export default function LocationSearchScreen() {
     }, [locationType, locationId, pickups, drops]);
 
     // ── Select from recent (static fallback) ─────────────────────────────────
-    const handleSelectRecent = useCallback((item: typeof RECENT_LOCATIONS[0]) => {
-        const location = { name: item.name, address: item.address, lat: item.lat, lng: item.lng };
+    const handleSelectRecent = useCallback((location: { name: string, address: string, lat: number, lng: number }) => {
         if (locationType === 'pickup') {
             setPickups(pickups.map(p =>
                 p.id === locationId ? { ...p, location } : p
@@ -135,6 +152,20 @@ export default function LocationSearchScreen() {
             ));
         }
         router.replace('/address-details');
+    }, [locationType, locationId, pickups, drops]);
+
+    // ── Select from saved (do not open map) ─────────────────────────────────
+    const handleSelectSaved = useCallback((location: { name: string, address: string, lat: number, lng: number }) => {
+        if (locationType === 'pickup') {
+            setPickups(pickups.map(p =>
+                p.id === locationId ? { ...p, location } : p
+            ));
+        } else {
+            setDrops(drops.map(d =>
+                d.id === locationId ? { ...d, location } : d
+            ));
+        }
+        router.back();
     }, [locationType, locationId, pickups, drops]);
 
     // ─── Render helpers ───────────────────────────────────────────────────────
@@ -159,30 +190,57 @@ export default function LocationSearchScreen() {
         </TouchableOpacity>
     );
 
-    const renderRecent = ({ item }: { item: typeof RECENT_LOCATIONS[0] }) => (
-        <TouchableOpacity style={styles.resultItem} onPress={() => handleSelectRecent(item)}>
+    const renderSaved = ({ item }: { item: SavedAddress }) => (
+        <TouchableOpacity style={styles.resultItem} onPress={() => handleSelectSaved({ name: item.label, address: item.addressLine, lat: item.latitude, lng: item.longitude })}>
+            <View style={styles.resultIconCircle}>
+                <Ionicons name="heart" size={18} color="#6B7280" />
+            </View>
+            <View style={styles.resultTextCol}>
+                <View style={styles.resultHeaderRow}>
+                    <Text style={[styles.resultName, { fontSize: 14, fontWeight: '600', color: '#111' }]} numberOfLines={1}>{item.label}</Text>
+                </View>
+                <Text style={[styles.resultAddr, { fontSize: 13, color: '#6B7280' }]} numberOfLines={1}>{item.addressLine}</Text>
+            </View>
+        </TouchableOpacity>
+    );
+
+    const renderRecent = ({ item }: { item: any }) => (
+        <TouchableOpacity style={styles.resultItem} onPress={() => handleSelectRecent({ name: item.addressLine.split(',')[0] || 'Recent', address: item.addressLine, lat: item.latitude, lng: item.longitude })}>
             <View style={styles.resultIconCircle}>
                 <Ionicons name="time-outline" size={18} color="#6B7280" />
             </View>
             <View style={styles.resultTextCol}>
                 <View style={styles.resultHeaderRow}>
-                    <View style={styles.nameBadge}>
-                        <Text style={styles.nameBadgeText} numberOfLines={1}>{item.name}</Text>
-                    </View>
+                    <Text style={[styles.resultName, { fontSize: 14, fontWeight: '600', color: '#111' }]} numberOfLines={1}>{item.addressLine.split(',')[0] || item.kind || 'Recent'}</Text>
                 </View>
-                <Text style={styles.resultAddr} numberOfLines={1}>{item.address}</Text>
+                <Text style={[styles.resultAddr, { fontSize: 13, color: '#6B7280' }]} numberOfLines={1}>{item.addressLine}</Text>
             </View>
-            <TouchableOpacity style={styles.saveBtn}>
-                <Ionicons name="heart-outline" size={20} color="#6B7280" />
-            </TouchableOpacity>
         </TouchableOpacity>
     );
+
+    const renderHeader = ({ item }: { item: any }) => (
+        <View style={styles.listHeaderContainer}>
+            <Text style={styles.listHeaderText}>{item.title}</Text>
+        </View>
+    );
+
+    const renderListItem = ({ item }: { item: any }) => {
+        if (showingLive) return renderPrediction({ item });
+        if (item.type === 'header') return renderHeader({ item });
+        if (item.type === 'saved') return renderSaved({ item });
+        return renderRecent({ item });
+    };
 
     const { t } = useTranslation();
 
     const showingLive = search.trim().length > 0;
-    const listData = showingLive ? results : RECENT_LOCATIONS as any[];
-    const listHeader = showingLive ? t('searchResults') : t('recentLocations');
+    
+    const listData = showingLive ? results : [
+        ...(savedAddresses.length > 0 ? [{ type: 'header', title: t('savedPlaces', 'Saved Places') }] : []),
+        ...savedAddresses.map(s => ({ type: 'saved', ...s })),
+        ...(recentLocations.length > 0 ? [{ type: 'header', title: t('recentLocations', 'Recent Locations') }] : []),
+        ...recentLocations.map(r => ({ type: 'recent', ...r }))
+    ];
 
     return (
         <View style={styles.container}>
@@ -238,21 +296,19 @@ export default function LocationSearchScreen() {
             {/* ── Results / Recents ── */}
             <FlatList
                 data={listData}
-                keyExtractor={(item: any) => (showingLive ? item.place_id : item.id)}
-                renderItem={showingLive ? (renderPrediction as any) : (renderRecent as any)}
+                keyExtractor={(item: any, index: number) => showingLive ? item.place_id : `${item.type}-${item.id || index}`}
+                renderItem={renderListItem}
                 contentContainerStyle={styles.listContent}
                 showsVerticalScrollIndicator={false}
                 keyboardShouldPersistTaps="handled"
-                ListHeaderComponent={() => (
+                ListHeaderComponent={() => showingLive ? (
                     <View style={styles.listHeaderContainer}>
-                        <Text style={styles.listHeaderText}>{listHeader}</Text>
-                        {showingLive && (
-                            <Text style={styles.poweredText}>
-                                <Ionicons name="map" size={10} color="#9CA3AF" /> {t('poweredByOla')}
-                            </Text>
-                        )}
+                        <Text style={styles.listHeaderText}>{t('searchResults')}</Text>
+                        <Text style={styles.poweredText}>
+                            <Ionicons name="map" size={10} color="#9CA3AF" /> {t('poweredByOla')}
+                        </Text>
                     </View>
-                )}
+                ) : null}
                 ListEmptyComponent={() =>
                     !loading ? (
                         <View style={styles.emptyContainer}>

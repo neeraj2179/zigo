@@ -1,11 +1,14 @@
 import { useRouter } from 'expo-router';
-import React, { useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, Animated, ImageBackground, StyleSheet, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as Location from 'expo-location';
 
 import { useBookingStore } from '../src/store/useBookingStore';
+import { customerApi } from '../src/services/customerApi';
+import { bookingApi } from '../src/services/bookingApi';
 
 import AddressDetailSheet from '../src/components/AddressDetailSheet';
 import AvailabilityBanner from '../src/components/AvailabilityBanner';
@@ -31,9 +34,15 @@ export default function HomeScreen() {
   const [activeTab, setActiveTab] = React.useState<TabId>('home');
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
-  
+
   const scrollY = useRef(new Animated.Value(0)).current;
 
+  // Vehicle categories from API
+  const [vehicleCategories, setVehicleCategories] = useState<any[]>([]);
+  const [loadingCategories, setLoadingCategories] = useState(false);
+  const [serviceAvailable, setServiceAvailable] = useState<boolean | null>(null); // null = unknown yet
+  const [checkingLocation, setCheckingLocation] = useState(false);
+  
   // Global State
   const {
     drops, pickups, setDrops, setPickups,
@@ -44,11 +53,129 @@ export default function HomeScreen() {
     getActiveLocation,
     setGoods,
     showVehicleSheet, setShowVehicleSheet,
+    clusterId, setClusterInfo,
   } = useBookingStore();
+
+  // ── On mount: resolve cluster from GPS, then load vehicle categories ──────
+  useEffect(() => {
+    const resolveLocationAndCategories = async () => {
+      try {
+        // 1. Get GPS permission + coords
+        const { status } = await Location.getForegroundPermissionsAsync();
+        let finalStatus = status;
+        if (status !== 'granted') {
+          const { status: req } = await Location.requestForegroundPermissionsAsync();
+          finalStatus = req;
+        }
+        
+        let latitude = 30.7046; // Default Mohali/Chandigarh
+        let longitude = 76.7179;
+
+        if (finalStatus === 'granted') {
+            try {
+                const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+                latitude = pos.coords.latitude;
+                longitude = pos.coords.longitude;
+            } catch (posErr) {
+                console.warn('Error fetching default location:', posErr);
+            }
+        }
+
+        // 2. Call services/available → get clusterId + city info
+        setLoadingCategories(true);
+        const serviceRes = await customerApi.getAvailableServices(latitude, longitude);
+        if (!serviceRes?.clusterId) {
+          console.log('[Home] No cluster found for this location — service not available');
+          setServiceAvailable(false);
+          return;
+        }
+
+        setClusterInfo({
+          clusterId: serviceRes.clusterId,
+          clusterName: serviceRes.clusterName || '',
+          zoneName: serviceRes.zoneName || '',
+          cityName: serviceRes.cityName || '',
+          stateName: serviceRes.stateName || '',
+        });
+
+        // 3. Call vehicle-categories with the resolved clusterId
+        const cats = await bookingApi.getVehicleCategories(serviceRes.clusterId);
+        console.log('[Home] Raw vehicle-categories response:', JSON.stringify(cats));
+        console.log('[Home] cats type:', typeof cats, 'isArray:', Array.isArray(cats));
+
+        // Handle both array response and potential wrapped response
+        let categoryList: any[] = [];
+        if (Array.isArray(cats)) {
+          categoryList = cats;
+        } else if (cats && typeof cats === 'object') {
+          // Some APIs wrap in { categories: [...] } or { data: [...] }
+          const anyRes = cats as any;
+          categoryList = anyRes.categories || anyRes.data || anyRes.items || [];
+        }
+
+        console.log('[Home] Final categoryList:', categoryList.length, 'items');
+        if (categoryList.length > 0) {
+          setVehicleCategories(categoryList);
+          setServiceAvailable(true);
+        } else {
+          console.log('[Home] No vehicle categories returned — marking service unavailable');
+          setServiceAvailable(false);
+        }
+      } catch (err) {
+        console.log('[Home] Error resolving location/categories:', err);
+        setServiceAvailable(false);
+      } finally {
+        setLoadingCategories(false);
+      }
+    };
+
+    resolveLocationAndCategories();
+  }, []);
 
   const handleAddressConfirm = (data: any) => {
     setShowAddressSheet(false);
-    // ... handling remains same
+  };
+
+  // ── Re-check availability with a manually entered location ───────────────
+  const handleCheckLocation = async (lat: number, lng: number, name: string) => {
+    try {
+      setCheckingLocation(true);
+      // Reset categories while we check
+      setVehicleCategories([]);
+      const serviceRes = await customerApi.getAvailableServices(lat, lng);
+      if (!serviceRes?.clusterId) {
+        setServiceAvailable(false);
+        return;
+      }
+      // Store the new cluster info
+      setClusterInfo({
+        clusterId: serviceRes.clusterId,
+        clusterName: serviceRes.clusterName || '',
+        zoneName: serviceRes.zoneName || '',
+        cityName: serviceRes.cityName || name,
+        stateName: serviceRes.stateName || '',
+      });
+      // Fetch categories for the new cluster
+      const cats = await bookingApi.getVehicleCategories(serviceRes.clusterId);
+      let categoryList: any[] = [];
+      if (Array.isArray(cats)) {
+        categoryList = cats;
+      } else if (cats && typeof cats === 'object') {
+        const anyRes = cats as any;
+        categoryList = anyRes.categories || anyRes.data || anyRes.items || [];
+      }
+      if (categoryList.length > 0) {
+        setVehicleCategories(categoryList);
+        setServiceAvailable(true);
+      } else {
+        setServiceAvailable(false);
+      }
+    } catch (err) {
+      console.log('[Home] Error checking manual location:', err);
+      setServiceAvailable(false);
+    } finally {
+      setCheckingLocation(false);
+    }
   };
 
   const handleGoodsConfirm = (data: any) => {
@@ -59,8 +186,7 @@ export default function HomeScreen() {
 
   const handleBookVehicle = (vehicle: any) => {
     setShowVehicleSheet(false);
-    const vehicleName = t(vehicle.id === '1' ? 'twoWheeler' : vehicle.id === '2' ? 'scooter' : vehicle.id === '3' ? 'mini3W' : vehicle.id === '4' ? 'eLoader' : vehicle.id === '5' ? 'tataAce' : vehicle.id === '6' ? 'truck10ft' : 'truck14ft');
-    Alert.alert(t('bookingProcessed'), `${t('vehicle')}: ${vehicleName} ${t('at')} ${vehicle.price}`);
+    Alert.alert(t('bookingProcessed'), `${t('vehicle')}: ${vehicle.name}`);
   };
 
   const activeLoc = getActiveLocation();
@@ -106,20 +232,29 @@ export default function HomeScreen() {
         return (
           <Animated.ScrollView
             showsVerticalScrollIndicator={false}
-            contentContainerStyle={[styles.scroll, { paddingTop: HEADER_MAX_HEIGHT + 90 + insets.top }]} // More room for bike
+            contentContainerStyle={[styles.scroll, { paddingTop: HEADER_MAX_HEIGHT + 75 + insets.top }]}
             onScroll={Animated.event(
               [{ nativeEvent: { contentOffset: { y: scrollY } } }],
               { useNativeDriver: true }
             )}
             scrollEventThrottle={16}
-            style={{ overflow: 'visible', backgroundColor: 'transparent' }} // Restore transparency for map
+            style={{ overflow: 'visible', backgroundColor: 'transparent' }}
           >
             <View style={styles.scrollContent}>
-                <AvailabilityBanner />
+                <View style={{ marginTop: -10 }}>
+                    <AvailabilityBanner />
+                </View>
                 <View style={styles.contentBody}>
-                    <DeliveryTypes />
+                    {/* Pass real API categories + loading state + service availability to DeliveryTypes */}
+                    <DeliveryTypes
+                      categories={vehicleCategories}
+                      loading={loadingCategories}
+                      serviceAvailable={serviceAvailable}
+                      onCheckLocation={handleCheckLocation}
+                      checkingLocation={checkingLocation}
+                    />
                     <PromoBanner />
-                    <BusinessServices />
+                    {/* <BusinessServices /> */}
                     <HomeFooter />
                 </View>
             </View>
@@ -132,12 +267,16 @@ export default function HomeScreen() {
     <View style={styles.root}>
       {activeTab === 'home' && (
         <>
-          <ImageBackground source={CustomMapBack} style={[StyleSheet.absoluteFill, { height: 400 }]} resizeMode="cover" />
-          
+          <ImageBackground
+            source={CustomMapBack}
+            style={[StyleSheet.absoluteFill, { height: 320, top: -20, backgroundColor: '#f8f9fa' }]}
+            resizeMode="cover"
+          />
+
           {/* Top Row Part (Hides on Scroll) */}
           <Animated.View style={[
-            styles.topHeaderWrapper, 
-            { paddingTop: insets.top + 10, transform: [{ translateY: headerTranslateY }], opacity: headerOpacity }
+            styles.topHeaderWrapper,
+            { paddingTop: insets.top + 5, transform: [{ translateY: headerTranslateY }], opacity: headerOpacity }
           ]}>
             <TopHeaderRow />
           </Animated.View>
@@ -155,9 +294,9 @@ export default function HomeScreen() {
 
           {/* Search Bar (Sticky logic) */}
           <Animated.View style={[
-            styles.stickySearchWrapper, 
-            { 
-                top: HEADER_MAX_HEIGHT + insets.top, 
+            styles.stickySearchWrapper,
+            {
+                top: HEADER_MAX_HEIGHT + insets.top,
                 transform: [{ translateY: searchStickyY }],
                 backgroundColor: 'transparent'
             }
@@ -171,16 +310,16 @@ export default function HomeScreen() {
 
       {/* Navigation TabBar (Hides on Scroll) */}
       <Animated.View style={[
-          styles.tabBarWrap, 
+          styles.tabBarWrap,
           { transform: [{ translateY: tabBarTranslateY }] }
       ]}>
         <TabBar active={activeTab} onTabPress={setActiveTab} />
       </Animated.View>
 
-      {/* Sheets remain same */}
+      {/* Sheets */}
       <AddressDetailSheet
         visible={showAddressSheet}
-        locationType="drop" // adjusted for brevity
+        locationType="drop"
         locationName={activeLoc?.name}
         locationAddress={activeLoc?.address}
         onConfirm={handleAddressConfirm}
@@ -204,20 +343,20 @@ const styles = StyleSheet.create({
     backgroundColor: '#fff'
   },
   scroll: {
-    paddingBottom: 120, // Increased for a cleaner look
+    // paddingBottom: 120,
   },
   topHeaderWrapper: {
     position: 'absolute',
     left: 0,
     right: 0,
-    zIndex: 100,
+    zIndex: 120,
     backgroundColor: 'transparent',
   },
   stickySearchWrapper: {
     position: 'absolute',
     left: 0,
     right: 0,
-    zIndex: 110, // Higher than topHeaderWrapper when sticky
+    zIndex: 110,
   },
   stickyBg: {
     position: 'absolute',
@@ -240,7 +379,7 @@ const styles = StyleSheet.create({
     height: 40,
   },
   scrollContent: {
-    paddingTop: 20, // Give bike more space
+    paddingTop: 20,
     backgroundColor: 'transparent',
     overflow: 'visible',
   },
@@ -248,8 +387,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#fff',
     borderTopLeftRadius: 30,
     borderTopRightRadius: 30,
-    marginTop: -25, // Increased overlap to hide white bleed perfectly
-    minHeight: 1000,
+    marginTop: -25,
     zIndex: 20,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: -10 },
@@ -262,7 +400,6 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     zIndex: 200,
-    overflow: 'hidden', // Stop shadow bleed when hidden
+    overflow: 'hidden',
   },
 });
-

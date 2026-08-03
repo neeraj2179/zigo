@@ -4,17 +4,21 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Colors } from '../constants/Colors';
 import { useRouter } from 'expo-router';
 
+import { useBookingStore } from '../store/useBookingStore';
+
 interface DefaultGoodsSummaryProps {
     vehicleName: string;
     onToggleRestricted?: () => void;
+    onChange?: () => void;
 }
 
-export default function DefaultGoodsSummary({ vehicleName, onToggleRestricted }: DefaultGoodsSummaryProps) {
-    const router = useRouter();
+export default function DefaultGoodsSummary({ vehicleName, onToggleRestricted, onChange }: DefaultGoodsSummaryProps) {
+    const { selectedGoodsTypeName, goodsWeight, goodsPackages, goodsWorth } = useBookingStore();
 
     // Logic to get defaults based on vehicle type (simplified for now)
     const getDefaultDetails = (name: string) => {
-        if (name.toLowerCase().includes('truck')) {
+        const safeName = name || 'Scooter';
+        if (safeName.toLowerCase().includes('truck')) {
             return { weight: '1,700 kg', packages: '01 Package', value: '₹5,000' };
         }
         if (name.toLowerCase().includes('3w') || name.toLowerCase().includes('loader')) {
@@ -31,22 +35,22 @@ export default function DefaultGoodsSummary({ vehicleName, onToggleRestricted }:
             <View style={styles.headerRow}>
                 <View>
                     <Text style={styles.label}>Goods Description</Text>
-                    <Text style={styles.title}>General Goods</Text>
+                    <Text style={styles.title}>{selectedGoodsTypeName || 'General Goods'}</Text>
                 </View>
                 <TouchableOpacity 
                     style={styles.changeBtn}
-                    onPress={() => router.push('/goods')}
+                    onPress={onChange}
                 >
                     <Text style={styles.changeBtnText}>Change</Text>
                 </TouchableOpacity>
             </View>
 
             <View style={styles.statsRow}>
-                <Text style={styles.statText}>{details.weight}</Text>
+                <Text style={styles.statText}>{goodsWeight ? `${goodsWeight} Kg` : details.weight}</Text>
                 <View style={styles.dot} />
-                <Text style={styles.statText}>{details.packages}</Text>
+                <Text style={styles.statText}>{goodsPackages ? `${goodsPackages.padStart(2, '0')} Package` : details.packages}</Text>
                 <View style={styles.dot} />
-                <Text style={styles.statText}>{details.value} (Default)</Text>
+                <Text style={styles.statText}>{goodsWorth ? `₹${goodsWorth}` : details.value}</Text>
             </View>
 
             <View style={styles.footer}>
@@ -67,9 +71,9 @@ const styles = StyleSheet.create({
     container: {
         backgroundColor: '#fff',
         borderRadius: 20,
-        padding: 16,
-        paddingBottom: 12,
-        marginVertical: 10,
+        padding: 12,
+        paddingBottom: 8,
+        marginVertical: 4,
         borderWidth: 1.5,
         borderColor: '#F3F4F6',
         shadowColor: '#000',
@@ -110,7 +114,7 @@ const styles = StyleSheet.create({
     statsRow: {
         flexDirection: 'row',
         alignItems: 'center',
-        marginTop: 12,
+        marginTop: 8,
         paddingBottom: 12,
         borderBottomWidth: 1,
         borderBottomColor: '#F3F4F6',
@@ -131,7 +135,7 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'center',
-        marginTop: 8,
+        marginTop: 6,
     },
     restrictedBadge: {
         flexDirection: 'row',

@@ -1,319 +1,115 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useTranslation } from 'react-i18next';
-import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
+import BottomSheet, { BottomSheetScrollView, BottomSheetTextInput, BottomSheetBackdrop } from '@gorhom/bottom-sheet';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-    Dimensions,
-    Modal,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TouchableOpacity,
-    View,
-} from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { bookingApi } from '../services/bookingApi';
+import { useBookingStore } from '../store/useBookingStore';
 
-const { width } = Dimensions.get('window');
-const GREEN = '#22C55E';
-const LIGHT_GREEN = '#F0FDF4';
+const GREEN = '#025EE5';
 
-const CATEGORIES = [
-    { id: '1', label: 'electrical', icon: 'flash-outline' },
-    { id: '2', label: 'furniture', icon: 'bed-outline' },
-    { id: '3', label: 'foodFresh', icon: 'restaurant-outline' },
-    { id: '4', label: 'fmcg', icon: 'cart-outline' },
-    { id: '5', label: 'documents', icon: 'document-text-outline' },
-    { id: '6', label: 'clothing', icon: 'shirt-outline' },
-    { id: '7', label: 'medicine', icon: 'medical-outline' },
-    { id: '8', label: 'fragile', icon: 'wine-outline' },
-    { id: '9', label: 'others', icon: 'ellipsis-horizontal-outline' },
-];
-
-const WEIGHTS = ['< 20 kg', '20 - 100 kg', '100 - 500 kg', '> 500 kg'];
-const VALUES = ['< ₹5,000', '₹5,000 - ₹50,000', '> ₹50,000'];
-const QUANTITIES = ['1', '2', '5', '12', '20', '50+'];
-const PACKAGE_TYPES = ['Box/Carton', 'Bag', 'Pallet', 'Crate', 'Other'];
-
-interface GoodsItem {
+interface GoodsType {
     id: string;
-    categoryId: string;
-    packageType: string;
-    quantity: string;
-    value: string;
-    weight: string;
-    pickupLocId: string;
-    dropLocId: string;
-    handlingNote: string;
-    deliveryNote: string;
-}
-interface LocationEntry {
-    id: string;
-    location: { name: string; address: string } | null;
+    name: string;
+    code: string;
+    defaultWeightKg?: number;
+    defaultPackageCount?: number;
+    defaultDeclaredValue?: number;
 }
 
 interface Props {
     visible: boolean;
-    pickups: LocationEntry[];
-    drops: LocationEntry[];
-    onConfirm: (data: any) => void;
     onClose: () => void;
+    onConfirm?: () => void;
+    confirmButtonText?: string;
 }
 
-export default function GoodsDetailSheet({
-    visible,
-    pickups,
-    drops,
-    onConfirm,
-    onClose
-}: Props) {
+export default function GoodsDetailSheet({ visible, onClose, onConfirm, confirmButtonText }: Props) {
     const bottomSheetRef = useRef<BottomSheet>(null);
-    const snapPoints = useMemo(() => ['95%'], []);
-    const { t } = useTranslation();
+    const snapPoints = useMemo(() => ['70%', '95%'], []);
+    const { setSelectedGoodsType, setGoodsDetails, selectedGoodsTypeId, goodsWeight, goodsPackages, goodsWorth } = useBookingStore();
 
-    const [items, setItems] = useState<GoodsItem[]>([]);
-    const [selectedCategoryId, setSelectedCategoryId] = useState<string>('1');
-    const [pickingLocation, setPickingLocation] = useState<{ itemId: string, type: 'pickup' | 'drop' } | null>(null);
+    const [categories, setCategories] = useState<GoodsType[]>([]);
+    const [loading, setLoading] = useState(false);
+    const [expandedId, setExpandedId] = useState<string | null>(null);
 
-    useEffect(() => {
-        if (visible && items.length === 0) {
-            addItem('1');
-        }
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [visible]);
+    // Form inputs state
+    const [weight, setWeight] = useState(goodsWeight || '');
+    const [packages, setPackages] = useState(goodsPackages || '');
+    const [worth, setWorth] = useState(goodsWorth || '');
 
     useEffect(() => {
         if (visible) {
             bottomSheetRef.current?.expand();
+            // Pre-fill if store has data
+            if (selectedGoodsTypeId && !expandedId) {
+                setExpandedId(selectedGoodsTypeId);
+                setWeight(goodsWeight);
+                setPackages(goodsPackages);
+                setWorth(goodsWorth);
+            }
         } else {
             bottomSheetRef.current?.close();
         }
-    }, [visible]);
+    }, [visible, selectedGoodsTypeId, goodsWeight, goodsPackages, goodsWorth, expandedId]);
+
+    useEffect(() => {
+        const fetchCategories = async () => {
+            setLoading(true);
+            try {
+                const types = await bookingApi.getGoodsTypes();
+                if (types && types.length > 0) {
+                    setCategories(types);
+                    if (!selectedGoodsTypeId) {
+                        setExpandedId(types[0].id);
+                    }
+                }
+            } catch (err) {
+                console.warn('[GoodsDetailSheet] Failed to fetch goods types', err);
+            } finally {
+                setLoading(false);
+            }
+        };
+        fetchCategories();
+    }, [selectedGoodsTypeId]);
 
     const handleSheetChange = useCallback((index: number) => {
         if (index === -1) onClose();
     }, [onClose]);
 
-    const addItem = (catId: string) => {
-        const newItem: GoodsItem = {
-            id: Math.random().toString(36).substr(2, 9),
-            categoryId: catId,
-            packageType: PACKAGE_TYPES[0],
-            quantity: QUANTITIES[0],
-            value: VALUES[0],
-            weight: WEIGHTS[0],
-            pickupLocId: pickups.length > 0 ? pickups[0].id : '',
-            dropLocId: drops.length > 0 ? drops[0].id : '',
-            handlingNote: '',
-            deliveryNote: '',
-        };
-        setItems(prev => [newItem, ...prev]); // Add to top for better visibility
-        setSelectedCategoryId(catId);
-    };
-
-    const updateItem = (id: string, updates: Partial<GoodsItem>) => {
-        setItems(prev => prev.map(item => item.id === id ? { ...item, ...updates } : item));
-    };
-
-    const removeItem = (id: string) => {
-        setItems(prev => prev.filter(item => item.id !== id));
-    };
-
-    const renderChipGroup = (label: string, options: string[], currentValue: string, onSelect: (val: string) => void) => (
-        <View style={styles.chipGroup}>
-            <Text style={styles.packageLabel}>{label}</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipScroll}>
-                {options.map((opt, idx) => (
-                    <TouchableOpacity
-                        key={`${opt}-${idx}`}
-                        style={[styles.miniChip, currentValue === opt && styles.miniChipSelected]}
-                        onPress={() => onSelect(opt)}
-                    >
-                        <Text style={[styles.miniChipText, currentValue === opt && styles.miniChipTextSelected]}>{opt}</Text>
-                    </TouchableOpacity>
-                ))}
-            </ScrollView>
-        </View>
+    const renderBackdrop = useCallback(
+        (props: any) => <BottomSheetBackdrop {...props} disappearsOnIndex={-1} appearsOnIndex={0} />,
+        []
     );
 
-    const renderCategory = (item: typeof CATEGORIES[0]) => {
-        const itemCount = items.filter(i => i.categoryId === item.id).length;
-        const isSelected = selectedCategoryId === item.id;
-
-        return (
-            <TouchableOpacity
-                key={item.id}
-                style={styles.catBtn}
-                onPress={() => {
-                    setSelectedCategoryId(item.id);
-                    addItem(item.id);
-                }}
-            >
-                <View style={[styles.catIconWrap, itemCount > 0 && styles.catIconWrapActive]}>
-                    <Ionicons
-                        name={item.icon as any}
-                        size={24}
-                        color={itemCount > 0 ? '#fff' : '#4B5563'}
-                    />
-                    {itemCount > 0 && (
-                        <View style={styles.countBadge}>
-                            <Text style={styles.countText}>{itemCount}</Text>
-                        </View>
-                    )}
-                </View>
-                <Text style={[styles.catLabel, itemCount > 0 && styles.catLabelActive]}>
-                    {t(item.label)}
-                </Text>
-            </TouchableOpacity>
-        );
-    };
-
-    const renderLocationSelector = (item: GoodsItem, type: 'pickup' | 'drop') => {
-        const isPickup = type === 'pickup';
-        const locationList = isPickup ? pickups : drops;
-        const selectedId = isPickup ? item.pickupLocId : item.dropLocId;
-        const selectedLoc = locationList.find(l => l.id === selectedId) || locationList[0];
-
-        const label = isPickup ? t('pickupPoint') : t('dropPoint');
-        const icon = isPickup ? 'pin' : 'location';
-        const iconColor = isPickup ? GREEN : '#EF4444';
-
-        if (locationList.length <= 1) {
-            return (
-                <View style={styles.staticStopRow}>
-                    <Text style={styles.packageLabel}>{label}</Text>
-                    <View style={styles.staticStopContainer}>
-                        <Ionicons name={icon} size={14} color={iconColor} />
-                        <Text style={styles.staticStopText} numberOfLines={1}>
-                            {selectedLoc?.location?.name || (isPickup ? t('pickup') + ' 1' : t('dropoff') + ' 1')}
-                        </Text>
-                    </View>
-                </View>
-            );
+    const toggleExpand = (id: string) => {
+        if (expandedId === id) {
+            setExpandedId(null);
+        } else {
+            setExpandedId(id);
+            const cat = categories.find(c => c.id === id);
+            if (cat) {
+                if (cat.defaultWeightKg && cat.defaultWeightKg > 0) setWeight(cat.defaultWeightKg.toString());
+                else setWeight('');
+                
+                if (cat.defaultPackageCount && cat.defaultPackageCount > 0) setPackages(cat.defaultPackageCount.toString());
+                else setPackages('');
+                
+                if (cat.defaultDeclaredValue && cat.defaultDeclaredValue > 0) setWorth(cat.defaultDeclaredValue.toString());
+                else setWorth('');
+            }
         }
-
-        return (
-            <View style={styles.stopSelectionRow}>
-                <Text style={styles.packageLabel}>{label}</Text>
-                <TouchableOpacity
-                    style={styles.locationPickerBtn}
-                    onPress={() => setPickingLocation({ itemId: item.id, type })}
-                >
-                    <View style={styles.locationPickerLeft}>
-                        <Ionicons name={icon} size={16} color={iconColor} />
-                        <Text style={styles.locationPickerText} numberOfLines={1}>
-                            {selectedLoc?.location?.name || (isPickup ? t('pickup') : t('dropoff'))}
-                        </Text>
-                    </View>
-                    <Ionicons name="chevron-forward" size={16} color="#9CA3AF" />
-                </TouchableOpacity>
-            </View>
-        );
     };
 
-    const renderItemCard = (item: GoodsItem, index: number) => {
-        const category = CATEGORIES.find(c => c.id === item.categoryId) || CATEGORIES[0];
-
-        return (
-            <View key={item.id} style={styles.packageCard}>
-                {/* Header */}
-                <View style={styles.packageCardHeader}>
-                    <View style={styles.packageCardTitleRow}>
-                        <View style={styles.categoryIconHeader}>
-                            <Ionicons name={category.icon as any} size={20} color={GREEN} />
-                        </View>
-                        <Text style={styles.packageCardTitle}>{t(category.label)}</Text>
-                    </View>
-                    <TouchableOpacity onPress={() => removeItem(item.id)} style={styles.removeBtn}>
-                        <Ionicons name="trash" size={18} color="#EF4444" />
-                    </TouchableOpacity>
-                </View>
-
-                {/* Selection Groups */}
-                <View style={styles.selectionGrid}>
-                    {renderChipGroup(t('packageType'), PACKAGE_TYPES.map(p => t(p.toLowerCase().replace(' ', ''))), item.packageType, (val) => updateItem(item.id, { packageType: val }))}
-                    {renderChipGroup(t('quantity'), QUANTITIES, item.quantity, (val) => updateItem(item.id, { quantity: val }))}
-                    {renderChipGroup(t('weightRange'), WEIGHTS, item.weight, (val) => updateItem(item.id, { weight: val }))}
-                </View>
-
-                <View style={styles.dividerLight} />
-
-                {/* Refined Stop Selection */}
-                <View style={styles.stopSelectionSection}>
-                    {renderLocationSelector(item, 'pickup')}
-                    <View style={{ height: 12 }} />
-                    {renderLocationSelector(item, 'drop')}
-                </View>
-            </View>
-        );
-    };
-
-    const LocationPickerModal = () => {
-        if (!pickingLocation) return null;
-
-        const { type, itemId } = pickingLocation;
-        const isPickup = type === 'pickup';
-        const options = isPickup ? pickups : drops;
-        const currentItem = items.find(i => i.id === itemId);
-        const selectedId = isPickup ? currentItem?.pickupLocId : currentItem?.dropLocId;
-
-        return (
-            <Modal
-                transparent
-                visible={!!pickingLocation}
-                animationType="fade"
-                onRequestClose={() => setPickingLocation(null)}
-            >
-                <TouchableOpacity
-                    style={styles.modalOverlay}
-                    activeOpacity={1}
-                    onPress={() => setPickingLocation(null)}
-                >
-                    <View style={styles.modalContent}>
-                        <View style={styles.modalHeader}>
-                            <Text style={styles.modalTitle}>{isPickup ? t('selectPickupPoint') : t('selectDropPoint')}</Text>
-                            <TouchableOpacity onPress={() => setPickingLocation(null)}>
-                                <Ionicons name="close" size={20} color="#6B7280" />
-                            </TouchableOpacity>
-                        </View>
-
-                        <ScrollView style={styles.modalScroll}>
-                            {options.map((opt, idx) => (
-                                <TouchableOpacity
-                                    key={opt.id}
-                                    style={[
-                                        styles.optionItem,
-                                        selectedId === opt.id && styles.optionItemSelected
-                                    ]}
-                                    onPress={() => {
-                                        updateItem(itemId, isPickup ? { pickupLocId: opt.id } : { dropLocId: opt.id });
-                                        setPickingLocation(null);
-                                    }}
-                                >
-                                    <View style={styles.optionLeft}>
-                                        <View style={[
-                                            styles.optionIconWrap,
-                                            selectedId === opt.id && (isPickup ? styles.optionIconWrapPickup : styles.optionIconWrapDrop)
-                                        ]}>
-                                            <Ionicons
-                                                name={isPickup ? 'pin' : 'location'}
-                                                size={16}
-                                                color={selectedId === opt.id ? '#fff' : (isPickup ? GREEN : '#EF4444')}
-                                            />
-                                        </View>
-                                        <View>
-                                            <Text style={styles.optionName}>{opt.location?.name || `${isPickup ? t('pickup') : t('dropoff')} ${idx + 1}`}</Text>
-                                            <Text style={styles.optionAddr} numberOfLines={1}>{opt.location?.address || t('addressWillAppear')}</Text>
-                                        </View>
-                                    </View>
-                                    {selectedId === opt.id && (
-                                        <Ionicons name="checkmark-circle" size={20} color={GREEN} />
-                                    )}
-                                </TouchableOpacity>
-                            ))}
-                        </ScrollView>
-                    </View>
-                </TouchableOpacity>
-            </Modal>
-        );
+    const handleConfirm = () => {
+        if (expandedId) {
+            const selectedCat = categories.find(c => c.id === expandedId);
+            if (selectedCat) {
+                setSelectedGoodsType(selectedCat.id, selectedCat.name);
+                setGoodsDetails(weight, packages, worth);
+                if (onConfirm) onConfirm();
+                onClose();
+            }
+        }
     };
 
     return (
@@ -325,38 +121,160 @@ export default function GoodsDetailSheet({
             onChange={handleSheetChange}
             backgroundStyle={styles.sheetBackground}
             handleIndicatorStyle={styles.handleIndicator}
+            backdropComponent={renderBackdrop}
+            style={{ zIndex: 9999, elevation: 9999 }}
+            containerStyle={{ zIndex: 9999, elevation: 9999 }}
         >
+            <View style={styles.header}>
+                <Text style={styles.headerTitle}>Select Goods Type</Text>
+                <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
+                    <Ionicons name="close" size={24} color="#000" />
+                </TouchableOpacity>
+            </View>
+
             <BottomSheetScrollView
                 showsVerticalScrollIndicator={false}
                 contentContainerStyle={styles.scrollContent}
             >
-                <View style={styles.header}>
-                    <Text style={styles.headerTitle}>{t('selectGoodsCategory')}</Text>
-                    <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-                        <Ionicons name="close" size={24} color="#000" />
-                    </TouchableOpacity>
-                </View>
-
-                <View style={styles.container}>
-                    {/* Category Grid */}
-                    <View style={styles.gridContainer}>
-                        {CATEGORIES.map(renderCategory)}
+                {/* Restricted Items Banner */}
+                <View style={styles.restrictedBanner}>
+                    <View style={styles.restrictedLeft}>
+                        <View style={styles.restrictedIconBox}>
+                            <Ionicons name="cube" size={24} color="#C49F7A" />
+                            <Ionicons name="ban" size={14} color="#EF4444" style={styles.banBadge} />
+                        </View>
+                        <View style={styles.restrictedTextWrap}>
+                            <Text style={styles.restrictedTitle}>Restricted Items</Text>
+                            <Text style={styles.restrictedSub}>Narcotics drugs, explosives & more</Text>
+                        </View>
                     </View>
-
-                    <View style={styles.divider} />
-
-                    {items.map((item, index) => renderItemCard(item, index))}
-
-                    <TouchableOpacity
-                        style={styles.confirmBtn}
-                        onPress={() => onConfirm(items)}
-                    >
-                        <Text style={styles.confirmBtnText}>{t('confirmAndContinue')}</Text>
-                        <Ionicons name="arrow-forward" size={18} color="#fff" style={{ marginLeft: 8 }} />
+                    <TouchableOpacity style={styles.seeAllBtn}>
+                        <Text style={styles.seeAllText}>See All</Text>
+                        <Ionicons name="chevron-down" size={14} color={GREEN} />
                     </TouchableOpacity>
                 </View>
+
+                {loading ? (
+                    <View style={styles.loadingBox}>
+                        <ActivityIndicator size="small" color={GREEN} />
+                        <Text style={styles.loadingText}>Loading goods types...</Text>
+                    </View>
+                ) : (
+                    <View style={styles.accordionContainer}>
+                        {categories.map((cat) => {
+                            const isExpanded = expandedId === cat.id;
+                            
+                            // Map icon based on name
+                            let iconName = 'cube-outline';
+                            const lowerName = cat.name.toLowerCase();
+                            if (lowerName.includes('electrical')) iconName = 'flash-outline';
+                            else if (lowerName.includes('parcel') || lowerName.includes('box')) iconName = 'cube-outline';
+                            else if (lowerName.includes('cutlery')) iconName = 'restaurant-outline';
+                            else if (lowerName.includes('furniture')) iconName = 'bed-outline';
+                            else if (lowerName.includes('document')) iconName = 'document-text-outline';
+                            else if (lowerName.includes('grocery')) iconName = 'cart-outline';
+                            else if (lowerName.includes('fragile')) iconName = 'wine-outline';
+                            else if (lowerName.includes('perishable') || lowerName.includes('cold')) iconName = 'snow-outline';
+                            else if (lowerName.includes('building')) iconName = 'construct-outline';
+                            else if (lowerName.includes('paint') || lowerName.includes('chemical')) iconName = 'build-outline';
+                            else if (lowerName.includes('other')) iconName = 'grid-outline';
+
+                            return (
+                                <View 
+                                    key={cat.id} 
+                                    style={[
+                                        styles.accordionItem, 
+                                        isExpanded && styles.accordionItemExpanded
+                                    ]}
+                                >
+                                    <TouchableOpacity 
+                                        style={styles.accordionHeader} 
+                                        onPress={() => toggleExpand(cat.id)}
+                                        activeOpacity={0.7}
+                                    >
+                                        <View style={styles.accHeaderLeft}>
+                                            <Ionicons name={iconName as any} size={20} color="#4B5563" />
+                                            <View style={styles.accHeaderTextWrap}>
+                                                <Text style={[styles.accHeaderTitle, isExpanded && styles.accHeaderTitleExpanded]}>
+                                                    {cat.name}
+                                                </Text>
+                                                {/* Summary line when collapsed but data exists */}
+                                                {!isExpanded && selectedGoodsTypeId === cat.id && (weight || packages || worth) && (
+                                                    <Text style={styles.accHeaderSummary}>
+                                                        {[
+                                                            weight ? `${weight} Kg` : null,
+                                                            packages ? `${packages.padStart(2, '0')} Package` : null,
+                                                            worth ? `₹${worth}` : null
+                                                        ].filter(Boolean).join(' • ')}
+                                                    </Text>
+                                                )}
+                                            </View>
+                                        </View>
+                                        
+                                        {!isExpanded && selectedGoodsTypeId === cat.id && (
+                                            <Ionicons name="pencil" size={18} color={GREEN} />
+                                        )}
+                                    </TouchableOpacity>
+
+                                    {isExpanded && (
+                                        <View style={styles.accordionForm}>
+                                            <View style={styles.formRow}>
+                                                <View style={styles.inputWrap}>
+                                                    <Text style={styles.inputLabel}>Weight (In Kg)</Text>
+                                                    <BottomSheetTextInput
+                                                        style={styles.inputField}
+                                                        keyboardType="numeric"
+                                                        value={weight}
+                                                        onChangeText={setWeight}
+                                                        placeholder="e.g. 20.0"
+                                                        placeholderTextColor="#9CA3AF"
+                                                    />
+                                                </View>
+                                                <View style={styles.inputWrap}>
+                                                    <Text style={styles.inputLabel}>Number of packages</Text>
+                                                    <BottomSheetTextInput
+                                                        style={styles.inputField}
+                                                        keyboardType="numeric"
+                                                        value={packages}
+                                                        onChangeText={setPackages}
+                                                        placeholder="e.g. 1"
+                                                        placeholderTextColor="#9CA3AF"
+                                                    />
+                                                </View>
+                                            </View>
+                                            <View style={[styles.inputWrap, { marginTop: 12 }]}>
+                                                <Text style={styles.inputLabel}>Worth (In ₹)</Text>
+                                                <BottomSheetTextInput
+                                                    style={styles.inputField}
+                                                    keyboardType="numeric"
+                                                    value={worth}
+                                                    onChangeText={setWorth}
+                                                    placeholder="e.g. 1500"
+                                                    placeholderTextColor="#9CA3AF"
+                                                />
+                                            </View>
+                                        </View>
+                                    )}
+                                </View>
+                            );
+                        })}
+                    </View>
+                )}
+
+                <Text style={styles.disclaimerText}>
+                    Disclaimer: Porter shall bear limited liability whatsoever for loss, damage, deterioration, delay, or regulatory non-compliance arising from the transportation of the listed item. Senders discretion is advised.
+                </Text>
             </BottomSheetScrollView>
-            <LocationPickerModal />
+
+            <View style={styles.footer}>
+                <TouchableOpacity 
+                    style={[styles.confirmBtn, !expandedId && styles.confirmBtnDisabled]} 
+                    onPress={handleConfirm}
+                    disabled={!expandedId}
+                >
+                    <Text style={styles.confirmBtnText}>{confirmButtonText || 'Confirm'}</Text>
+                </TouchableOpacity>
+            </View>
         </BottomSheet>
     );
 }
@@ -375,368 +293,180 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'center',
-        paddingHorizontal: 24,
-        paddingVertical: 20,
+        paddingHorizontal: 20,
+        paddingVertical: 16,
     },
     headerTitle: {
         fontSize: 18,
-        fontWeight: '900',
+        fontWeight: '800',
         color: '#111827',
     },
     closeBtn: {
         padding: 4,
     },
-    container: {
-        flex: 1,
-        paddingHorizontal: 20,
-    },
     scrollContent: {
+        paddingHorizontal: 20,
         paddingBottom: 40,
     },
-    gridContainer: {
+    
+    restrictedBanner: {
         flexDirection: 'row',
-        flexWrap: 'wrap',
+        alignItems: 'center',
         justifyContent: 'space-between',
-        paddingBottom: 10,
+        backgroundColor: '#FFF8E1',
+        borderRadius: 12,
+        padding: 12,
+        marginBottom: 20,
     },
-    catBtn: {
-        width: (width - 60) / 3,
+    restrictedLeft: {
+        flexDirection: 'row',
         alignItems: 'center',
-        padding: 10,
+        gap: 12,
     },
-    catBtnSelected: {
-        // can add background here if needed
-    },
-    catIconWrap: {
-        width: 50,
-        height: 50,
-        borderRadius: 16,
-        backgroundColor: '#F3F4F6',
+    restrictedIconBox: {
+        width: 40,
+        height: 40,
+        backgroundColor: '#FDE6C8',
+        borderRadius: 8,
+        alignItems: 'center',
         justifyContent: 'center',
-        alignItems: 'center',
-        marginBottom: 8,
     },
-    catIconWrapActive: {
-        backgroundColor: GREEN,
-        shadowColor: GREEN,
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.2,
-        shadowRadius: 8,
-        elevation: 4,
-    },
-    countBadge: {
+    banBadge: {
         position: 'absolute',
-        top: -5,
-        right: -5,
-        backgroundColor: '#000',
-        width: 18,
-        height: 18,
-        borderRadius: 9,
-        justifyContent: 'center',
-        alignItems: 'center',
-        borderWidth: 2,
-        borderColor: '#fff',
-    },
-    countText: {
-        color: '#fff',
-        fontSize: 10,
-        fontWeight: '900',
-    },
-    catLabel: {
-        fontSize: 11,
-        fontWeight: '700',
-        color: '#6B7280',
-        textAlign: 'center',
-    },
-    catLabelActive: {
-        color: GREEN,
-        fontWeight: '800',
-    },
-    divider: {
-        height: 1,
-        backgroundColor: '#F3F4FB',
-        marginVertical: 10,
-    },
-    dividerLight: {
-        height: 1,
-        backgroundColor: 'rgba(0,0,0,0.05)',
-        marginVertical: 15,
-    },
-    /* Package Card Refinement */
-    packageCard: {
+        bottom: -4,
+        right: -4,
         backgroundColor: '#fff',
-        borderRadius: 24,
-        padding: 20,
-        marginTop: 10,
-        marginBottom: 16,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.05,
-        shadowRadius: 12,
-        elevation: 3,
-        borderWidth: 1,
-        borderColor: '#F3F4FB',
+        borderRadius: 7,
+        overflow: 'hidden',
     },
-    packageCardHeader: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        marginBottom: 20,
+    restrictedTextWrap: {
+        flex: 1,
     },
-    packageCardTitleRow: {
+    restrictedTitle: {
+        fontSize: 14,
+        fontWeight: '800',
+        color: '#1F2937',
+    },
+    restrictedSub: {
+        fontSize: 12,
+        color: '#4B5563',
+        marginTop: 2,
+    },
+    seeAllBtn: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 10,
+        gap: 4,
     },
-    categoryIconHeader: {
-        width: 36,
-        height: 36,
-        borderRadius: 10,
-        backgroundColor: '#F0FDF4',
+    seeAllText: {
+        fontSize: 13,
+        fontWeight: '700',
+        color: GREEN,
+    },
+    
+    loadingBox: {
+        padding: 40,
         alignItems: 'center',
         justifyContent: 'center',
     },
-    packageCardTitle: {
-        fontSize: 16,
-        fontWeight: '800',
-        color: '#111827',
-    },
-    removeBtn: {
-        padding: 4,
-    },
-    selectionGrid: {
-        gap: 16,
-        marginBottom: 20,
-    },
-    chipGroup: {
-        gap: 8,
-    },
-    chipScroll: {
-        gap: 10,
-        paddingRight: 20,
-        paddingVertical: 4,
-    },
-    packageLabel: {
-        fontSize: 10,
-        fontWeight: '900',
-        color: '#9CA3AF',
-        letterSpacing: 1,
-        marginBottom: 8,
-        textTransform: 'uppercase',
-    },
-    miniChip: {
-        paddingHorizontal: 16,
-        paddingVertical: 10,
-        borderRadius: 14,
-        backgroundColor: '#F9FAFB',
-        borderWidth: 1.5,
-        borderColor: '#F3F4FB',
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 1 },
-        shadowOpacity: 0.05,
-        shadowRadius: 2,
-        elevation: 1,
-    },
-    miniChipSelected: {
-        backgroundColor: '#F0FDF4',
-        borderColor: GREEN,
-    },
-    miniChipText: {
-        fontSize: 11,
-        fontWeight: '700',
+    loadingText: {
+        marginTop: 10,
         color: '#6B7280',
+        fontWeight: '500',
     },
-    miniChipTextSelected: {
-        color: GREEN,
-        fontWeight: '800',
+
+    accordionContainer: {
+        gap: 12,
     },
-    stopSelectionSection: {
-        marginTop: 4,
-    },
-    stopScroll: {
-        gap: 8,
-        paddingRight: 20,
-        marginTop: 4,
-    },
-    stopChip: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: '#F3F4FB',
-        paddingHorizontal: 12,
-        paddingVertical: 8,
-        borderRadius: 20,
-        gap: 6,
+    accordionItem: {
+        backgroundColor: '#fff',
+        borderRadius: 12,
         borderWidth: 1,
-        borderColor: '#F3F4FB',
+        borderColor: '#E5E7EB',
+        overflow: 'hidden',
     },
-    stopChipSelected: {
-        backgroundColor: GREEN,
+    accordionItemExpanded: {
         borderColor: GREEN,
+        backgroundColor: '#F0F5FF',
     },
-    stopChipSelectedDrop: {
-        backgroundColor: '#EF4444',
-        borderColor: '#EF4444',
-    },
-    stopChipText: {
-        fontSize: 12,
-        fontWeight: '700',
-        color: '#4B5563',
-    },
-    stopChipTextSelected: {
-        color: '#fff',
-        fontWeight: '800',
-    },
-    notesRow: {
-        flexDirection: 'row',
-        gap: 20,
-        marginTop: 4,
-    },
-    noteBtn: {
+    accordionHeader: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 6,
+        justifyContent: 'space-between',
+        padding: 16,
     },
-    noteBtnText: {
-        fontSize: 13,
+    accHeaderLeft: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+    },
+    accHeaderTextWrap: {
+        justifyContent: 'center',
+    },
+    accHeaderTitle: {
+        fontSize: 15,
+        fontWeight: '600',
+        color: '#1F2937',
+    },
+    accHeaderTitleExpanded: {
         fontWeight: '800',
-        color: '#4B5563',
+    },
+    accHeaderSummary: {
+        fontSize: 13,
+        color: '#6B7280',
+        marginTop: 4,
+    },
+    accordionForm: {
+        paddingHorizontal: 16,
+        paddingBottom: 16,
+    },
+    formRow: {
+        flexDirection: 'row',
+        gap: 12,
+    },
+    inputWrap: {
+        flex: 1,
+        backgroundColor: '#fff',
+        borderRadius: 8,
+        padding: 12,
+    },
+    inputLabel: {
+        fontSize: 12,
+        color: '#9CA3AF',
+        marginBottom: 4,
+    },
+    inputField: {
+        fontSize: 15,
+        color: '#111827',
+        fontWeight: '500',
+        padding: 0,
+    },
+
+    disclaimerText: {
+        fontSize: 11,
+        color: '#6B7280',
+        lineHeight: 16,
+        marginTop: 24,
+    },
+
+    footer: {
+        paddingHorizontal: 20,
+        paddingVertical: 16,
+        borderTopWidth: 1,
+        borderTopColor: '#F3F4F6',
+        backgroundColor: '#fff',
     },
     confirmBtn: {
         backgroundColor: GREEN,
-        flexDirection: 'row',
-        paddingVertical: 18,
-        borderRadius: 20,
+        paddingVertical: 16,
+        borderRadius: 12,
         alignItems: 'center',
-        justifyContent: 'center',
-        marginTop: 10,
-        marginBottom: 30,
-        shadowColor: GREEN,
-        shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.3,
-        shadowRadius: 15,
-        elevation: 8,
+    },
+    confirmBtnDisabled: {
+        backgroundColor: '#93C5FD',
     },
     confirmBtnText: {
         color: '#fff',
         fontSize: 16,
-        fontWeight: '900',
-    },
-    /* New Select UI styles */
-    stopSelectionRow: {
-        marginBottom: 4,
-    },
-    locationPickerBtn: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        backgroundColor: '#F9FAFB',
-        borderWidth: 1.5,
-        borderColor: '#F3F4FB',
-        borderRadius: 14,
-        padding: 12,
-        marginTop: 4,
-    },
-    locationPickerLeft: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 10,
-        flex: 1,
-    },
-    locationPickerText: {
-        fontSize: 13,
         fontWeight: '700',
-        color: '#111827',
-    },
-    staticStopRow: {
-        marginBottom: 0,
-    },
-    staticStopContainer: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 8,
-        backgroundColor: '#F9FAFB',
-        paddingVertical: 10,
-        paddingHorizontal: 12,
-        borderRadius: 12,
-        borderWidth: 1,
-        borderColor: '#F3F4FB',
-    },
-    staticStopText: {
-        fontSize: 13,
-        fontWeight: '600',
-        color: '#4B5563',
-    },
-    /* Modal Styles */
-    modalOverlay: {
-        flex: 1,
-        backgroundColor: 'rgba(0,0,0,0.5)',
-        justifyContent: 'flex-end',
-    },
-    modalContent: {
-        backgroundColor: '#fff',
-        borderTopLeftRadius: 32,
-        borderTopRightRadius: 32,
-        paddingBottom: 40,
-        maxHeight: '60%',
-    },
-    modalHeader: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        padding: 24,
-        borderBottomWidth: 1,
-        borderBottomColor: '#F3F4F6',
-    },
-    modalTitle: {
-        fontSize: 17,
-        fontWeight: '800',
-        color: '#111827',
-    },
-    modalScroll: {
-        padding: 16,
-    },
-    optionItem: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        padding: 16,
-        borderRadius: 16,
-        marginBottom: 8,
-        borderWidth: 1.5,
-        borderColor: 'transparent',
-    },
-    optionItemSelected: {
-        backgroundColor: '#F0FDF4',
-        borderColor: GREEN,
-    },
-    optionLeft: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 12,
-        flex: 1,
-    },
-    optionIconWrap: {
-        width: 36,
-        height: 36,
-        borderRadius: 10,
-        backgroundColor: '#F3F4F6',
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    optionIconWrapPickup: {
-        backgroundColor: GREEN,
-    },
-    optionIconWrapDrop: {
-        backgroundColor: '#EF4444',
-    },
-    optionName: {
-        fontSize: 14,
-        fontWeight: '800',
-        color: '#111827',
-    },
-    optionAddr: {
-        fontSize: 12,
-        color: '#6B7280',
-        marginTop: 2,
     },
 });

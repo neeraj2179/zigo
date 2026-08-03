@@ -1,11 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Colors } from '../constants/Colors';
 import { authApi } from '../services/authApi';
+import { customerApi, Profile } from '../services/customerApi';
+import { bookingApi } from '../services/bookingApi';
 import { useAuthStore } from '../store/useAuthStore';
 import LanguageSelectSheet from './LanguageSelectSheet';
 
@@ -16,6 +18,26 @@ export default function ProfileView() {
     const [isLanguageSheetVisible, setLanguageSheetVisible] = useState(false);
     const [isLoggingOut, setIsLoggingOut] = useState(false);
     const logout = useAuthStore(state => state.logout);
+    const [profile, setProfile] = useState<Profile | null>(null);
+    const [tripCount, setTripCount] = useState(0);
+
+    useEffect(() => {
+        const fetchProfileData = async () => {
+            try {
+                const p = await customerApi.getProfile();
+                if (p) setProfile(p);
+            } catch (error) {
+                console.log('Profile not found:', error);
+            }
+            try {
+                const bookings = await bookingApi.getMyBookings();
+                if (bookings) setTripCount(bookings.length);
+            } catch (error) {
+                console.log('Could not fetch bookings count:', error);
+            }
+        };
+        fetchProfileData();
+    }, []);
 
     const handleLogout = async () => {
         Alert.alert(
@@ -64,7 +86,7 @@ export default function ProfileView() {
         <View style={{ flex: 1 }}>
             <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
                 <LinearGradient
-                    colors={['#047D24', '#059669']}
+                    colors={['#025EE5', '#0047C8']}
                     style={styles.header}
                 >
                     <View style={styles.profileInfo}>
@@ -72,8 +94,8 @@ export default function ProfileView() {
                             <Ionicons name="person" size={40} color="#fff" />
                         </View>
                         <View>
-                            <Text style={styles.userName}>Zigo User</Text>
-                            <Text style={styles.userPhone}>+91 9876543210</Text>
+                            <Text style={styles.userName}>{profile?.fullName || 'Zigo User'}</Text>
+                            <Text style={styles.userPhone}>{profile?.email || ''}</Text>
                         </View>
                     </View>
                 </LinearGradient>
@@ -81,7 +103,7 @@ export default function ProfileView() {
                 <View style={styles.content}>
                     <View style={styles.statsRow}>
                         <View style={styles.statItem}>
-                            <Text style={styles.statValue}>12</Text>
+                            <Text style={styles.statValue}>{tripCount}</Text>
                             <Text style={styles.statLabel}>{t('trips')}</Text>
                         </View>
                         <View style={styles.statDivider} />
@@ -91,7 +113,7 @@ export default function ProfileView() {
                         </View>
                         <View style={styles.statDivider} />
                         <View style={styles.statItem}>
-                            <Text style={styles.statValue}>₹1.2k</Text>
+                            <Text style={styles.statValue}>-</Text>
                             <Text style={styles.statLabel}>{t('spent')}</Text>
                         </View>
                     </View>

@@ -116,7 +116,7 @@ export default function SelectOnMapScreen() {
             <div id="map"></div>
             <div class="center-pin">
               <svg width="48" height="48" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <path d="M12 2C8.13 2 5 5.13 5 9C5 14.25 12 22 12 22C12 22 19 14.25 19 9C19 5.13 15.87 2 12 2ZM12 11.5C10.62 11.5 9.5 10.38 9.5 9C9.5 7.62 10.62 6.5 12 6.5C13.38 6.5 14.5 7.62 14.5 9C14.5 10.38 13.38 11.5 12 11.5Z" fill="#22C55E" stroke="white" stroke-width="2"/>
+                <path d="M12 2C8.13 2 5 5.13 5 9C5 14.25 12 22 12 22C12 22 19 14.25 19 9C19 5.13 15.87 2 12 2ZM12 11.5C10.62 11.5 9.5 10.38 9.5 9C9.5 7.62 10.62 6.5 12 6.5C13.38 6.5 14.5 7.62 14.5 9C14.5 10.38 13.38 11.5 12 11.5Z" fill="#025EE5" stroke="white" stroke-width="2"/>
               </svg>
             </div>
             
@@ -134,7 +134,7 @@ export default function SelectOnMapScreen() {
               let map;
 
               const makeMarkerEl = (type) => {
-                const color = type === 'pickup' ? '#22C55E' : '#EF4444';
+                const color = type === 'pickup' ? '#025EE5' : '#EF4444';
                 const div = document.createElement('div');
                 div.className = 'static-pin';
                 div.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="' + color + '" stroke="white" stroke-width="2">' +
@@ -528,7 +528,7 @@ const styles = StyleSheet.create({
         width: 48,
         height: 48,
         borderRadius: 24,
-        backgroundColor: '#F0FDF4',
+        backgroundColor: '#EBF3FF',
         justifyContent: 'center',
         alignItems: 'center',
     },
@@ -563,7 +563,7 @@ const styles = StyleSheet.create({
         shadowOpacity: 0,
     },
     confirmBtnText: {
-        color: '#fff',
+        color: Colors.accent,
         fontSize: 18,
         fontWeight: '700',
     },

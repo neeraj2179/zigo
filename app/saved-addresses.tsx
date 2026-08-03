@@ -1,7 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import React from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
+    ActivityIndicator,
+    Alert,
     FlatList,
     StyleSheet,
     Text,
@@ -9,41 +11,132 @@ import {
     View
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-
-const SAVED_ADDRESSES = [
-    {
-        id: '1',
-        type: 'Home',
-        name: 'Shalu khurana, 9971615157',
-        address: 'House/Apartment: A2/24\nBlock A2, Aslatpur Khadar, Janakpuri, New Delhi, Delhi, 110058, India\nPincode: 110058',
-        icon: 'home'
-    },
-    {
-        id: '2',
-        type: 'Shop',
-        name: 'Anshita Khurana, 9266373492',
-        address: 'House/Apartment: R- 3/115 Nawada Housing Complex, Dwarka mor\nR- 3/115 Bhagat Singh Rd, Block A, Bhagwati Garden, Nawada, Delhi, 110059, India',
-        icon: 'business'
-    }
-];
+import { Colors } from '../src/constants/Colors';
+import { customerApi, SavedAddress } from '../src/services/customerApi';
+import { useBookingStore } from '../src/store/useBookingStore';
 
 export default function SavedAddressesScreen() {
     const router = useRouter();
+    const { addressSheetType, activeAddressId, setDrops, setPickups } = useBookingStore();
 
-    const renderItem = ({ item }: { item: typeof SAVED_ADDRESSES[0] }) => (
-        <TouchableOpacity style={styles.addressCard}>
+    const [addresses, setAddresses] = useState<SavedAddress[]>([]);
+    const [loading, setLoading] = useState(true);
+
+    const fetchAddresses = useCallback(async () => {
+        try {
+            const data = await customerApi.getSavedAddresses();
+            if (data) {
+                setAddresses(data);
+            }
+        } catch (error) {
+            console.error('Error fetching saved addresses:', error);
+        } finally {
+            setLoading(false);
+        }
+    }, []);
+
+    useEffect(() => {
+        fetchAddresses();
+    }, [fetchAddresses]);
+
+    const handleSelectAddress = (addr: SavedAddress) => {
+        const location = {
+            name: addr.label,
+            address: addr.addressLine,
+            lat: addr.latitude,
+            lng: addr.longitude,
+        };
+
+        if (addressSheetType === 'pickup') {
+            setPickups(prev => {
+                const newPickups = [...prev];
+                const idx = newPickups.findIndex(p => p.id === activeAddressId);
+                if (idx >= 0) {
+                    newPickups[idx] = { ...newPickups[idx], location };
+                }
+                return newPickups;
+            });
+        } else {
+            setDrops(prev => {
+                const newDrops = [...prev];
+                const idx = newDrops.findIndex(d => d.id === activeAddressId);
+                if (idx >= 0) {
+                    newDrops[idx] = { ...newDrops[idx], location };
+                }
+                return newDrops;
+            });
+        }
+        router.back();
+    };
+
+    const handleDelete = (id: string) => {
+        Alert.alert(
+            'Delete Address',
+            'Are you sure you want to delete this address?',
+            [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                    text: 'Delete',
+                    style: 'destructive',
+                    onPress: async () => {
+                        try {
+                            await customerApi.deleteAddress(id);
+                            setAddresses(prev => prev.filter(a => a.id !== id));
+                        } catch (error: any) {
+                            Alert.alert('Error', error.message || 'Failed to delete address');
+                        }
+                    }
+                }
+            ]
+        );
+    };
+
+    const handleSetDefault = async (id: string) => {
+        try {
+            await customerApi.setDefaultAddress(id);
+            setAddresses(prev => prev.map(a => ({
+                ...a,
+                isDefault: a.id === id,
+            })));
+        } catch (error: any) {
+            Alert.alert('Error', error.message || 'Failed to set default');
+        }
+    };
+
+    const renderItem = ({ item }: { item: SavedAddress }) => (
+        <TouchableOpacity style={styles.addressCard} onPress={() => handleSelectAddress(item)}>
             <View style={styles.cardHeader}>
                 <View style={styles.iconWrapper}>
-                    <Ionicons name={item.icon as any} size={20} color="#000" />
+                    <Ionicons
+                        name={(item.label?.toLowerCase() === 'home' ? 'home' : item.label?.toLowerCase() === 'office' ? 'business' : 'location') as any}
+                        size={20}
+                        color="#000"
+                    />
                 </View>
                 <View style={styles.titleCol}>
-                    <Text style={styles.typeText}>{item.type}</Text>
-                    <Text style={styles.nameText}>{item.name}</Text>
+                    <View style={styles.labelRow}>
+                        <Text style={styles.typeText}>{item.label}</Text>
+                        {item.isDefault && (
+                            <View style={styles.defaultBadge}>
+                                <Text style={styles.defaultText}>Default</Text>
+                            </View>
+                        )}
+                    </View>
+                    <Text style={styles.addressText} numberOfLines={2}>{item.addressLine}</Text>
                 </View>
                 <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
             </View>
-            <View style={styles.detailsArea}>
-                <Text style={styles.addressText}>{item.address}</Text>
+            <View style={styles.actionsRow}>
+                {!item.isDefault && (
+                    <TouchableOpacity style={styles.actionBtn} onPress={() => handleSetDefault(item.id)}>
+                        <Ionicons name="star-outline" size={16} color={Colors.primary} />
+                        <Text style={styles.actionText}>Set Default</Text>
+                    </TouchableOpacity>
+                )}
+                <TouchableOpacity style={styles.actionBtn} onPress={() => handleDelete(item.id)}>
+                    <Ionicons name="trash-outline" size={16} color="#EF4444" />
+                    <Text style={[styles.actionText, { color: '#EF4444' }]}>Delete</Text>
+                </TouchableOpacity>
             </View>
         </TouchableOpacity>
     );
@@ -59,15 +152,30 @@ export default function SavedAddressesScreen() {
                 <View style={{ width: 24 }} />
             </View>
 
-            <FlatList
-                data={SAVED_ADDRESSES}
-                renderItem={renderItem}
-                keyExtractor={item => item.id}
-                contentContainerStyle={styles.listContent}
-                ListHeaderComponent={() => (
-                    <Text style={styles.listLabel}>Your Saved Addresses</Text>
-                )}
-            />
+            {loading ? (
+                <View style={styles.loadingContainer}>
+                    <ActivityIndicator size="large" color={Colors.primary} />
+                </View>
+            ) : (
+                <FlatList
+                    data={addresses}
+                    renderItem={renderItem}
+                    keyExtractor={item => item.id}
+                    contentContainerStyle={styles.listContent}
+                    ListHeaderComponent={() => (
+                        <Text style={styles.listLabel}>
+                            {addresses.length > 0 ? 'Your Saved Addresses' : ''}
+                        </Text>
+                    )}
+                    ListEmptyComponent={() => (
+                        <View style={styles.emptyContainer}>
+                            <Ionicons name="location-outline" size={64} color="#D1D5DB" />
+                            <Text style={styles.emptyTitle}>No saved addresses</Text>
+                            <Text style={styles.emptySub}>Save addresses for quick booking</Text>
+                        </View>
+                    )}
+                />
+            )}
         </SafeAreaView>
     );
 }
@@ -76,6 +184,11 @@ const styles = StyleSheet.create({
     container: {
         flex: 1,
         backgroundColor: '#F9FAFB',
+    },
+    loadingContainer: {
+        flex: 1,
+        justifyContent: 'center',
+        alignItems: 'center',
     },
     header: {
         flexDirection: 'row',
@@ -128,25 +241,65 @@ const styles = StyleSheet.create({
         flex: 1,
         marginLeft: 12,
     },
+    labelRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+    },
     typeText: {
         fontSize: 14,
         fontWeight: '700',
         color: '#111827',
     },
-    nameText: {
+    defaultBadge: {
+        backgroundColor: '#D1FAE5',
+        paddingHorizontal: 6,
+        paddingVertical: 2,
+        borderRadius: 6,
+    },
+    defaultText: {
+        fontSize: 10,
+        fontWeight: '700',
+        color: '#065F46',
+    },
+    addressText: {
         fontSize: 12,
         color: '#6B7280',
-        marginTop: 2,
+        marginTop: 4,
+        lineHeight: 18,
     },
-    detailsArea: {
+    actionsRow: {
+        flexDirection: 'row',
+        gap: 16,
         marginTop: 12,
         paddingTop: 12,
         borderTopWidth: 1,
         borderTopColor: '#F3F4F6',
     },
-    addressText: {
-        fontSize: 11,
+    actionBtn: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 4,
+    },
+    actionText: {
+        fontSize: 12,
+        fontWeight: '600',
+        color: Colors.primary,
+    },
+    emptyContainer: {
+        alignItems: 'center',
+        justifyContent: 'center',
+        paddingTop: 80,
+    },
+    emptyTitle: {
+        fontSize: 18,
+        fontWeight: '800',
         color: '#6B7280',
-        lineHeight: 18,
+        marginTop: 16,
+    },
+    emptySub: {
+        fontSize: 14,
+        color: '#9CA3AF',
+        marginTop: 4,
     },
 });

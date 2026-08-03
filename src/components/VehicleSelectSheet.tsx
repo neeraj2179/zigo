@@ -9,7 +9,7 @@ import {
     View,
 } from 'react-native';
 
-const GREEN = '#22C55E';
+const GREEN = '#025EE5';
 
 const VEHICLES = [
     { id: '1', name: '2 Wheeler', weight: '20 kg', time: '1 min', price: '₹70', distance: '40 KM', isRecommended: true, icon: 'bicycle' as const },
@@ -224,7 +224,7 @@ const styles = StyleSheet.create({
         width: 72,
         height: 72,
         borderRadius: 18,
-        backgroundColor: '#F0FDF4',
+        backgroundColor: '#EBF3FF',
         alignItems: 'center',
         justifyContent: 'center',
         marginRight: 14,
@@ -246,7 +246,7 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         gap: 4,
-        backgroundColor: '#F0FDF4',
+        backgroundColor: '#EBF3FF',
         borderRadius: 20,
         paddingHorizontal: 8,
         paddingVertical: 3,

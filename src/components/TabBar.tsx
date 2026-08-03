@@ -11,7 +11,7 @@ interface TabBarProps {
     onTabPress?: (id: TabId) => void;
 }
 
-const GREEN = Colors.primary;
+const BLUE = Colors.primary;
 
 export default function TabBar({ active = 'home', onTabPress }: TabBarProps) {
     const { t } = useTranslation();
@@ -44,7 +44,7 @@ export default function TabBar({ active = 'home', onTabPress }: TabBarProps) {
                         <Ionicons
                             name={isActive ? tab.activeIcon : tab.icon}
                             size={24}
-                            color={isActive ? GREEN : '#9CA3AF'}
+                            color={isActive ? BLUE : '#9CA3AF'}
                         />
                         <Text style={[styles.label, isActive && styles.labelActive]}>
                             {tab.label}
@@ -84,7 +84,7 @@ const styles = StyleSheet.create({
         marginBottom: 2,
     },
     dotVisible: {
-        backgroundColor: GREEN,
+        backgroundColor: BLUE,
     },
     label: {
         fontSize: 11,
@@ -92,7 +92,7 @@ const styles = StyleSheet.create({
         fontWeight: '500',
     },
     labelActive: {
-        color: GREEN,
+        color: BLUE,
         fontWeight: '700',
     },
 });

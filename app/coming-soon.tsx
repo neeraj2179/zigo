@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
 import AddOnServices from '../src/components/AddOnsBlock';
-import HomeHeader from '../src/components/HomeHeader';
+import AvailabilityBanner from '../src/components/AvailabilityBanner';
 import { Colors, Spacing } from '../src/constants/Colors';
 import LocationCard from '../src/features/booking/components/LocationCard';
 
@@ -33,7 +33,7 @@ export default function ComingSoonScreen() {
         <View style={styles.root}>
             {/* Background: Home Screen Lookalike */}
             <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll} pointerEvents="none">
-                <HomeHeader />
+                <AvailabilityBanner />
 
                 <View style={styles.contentSurface}>
                     <View style={styles.locationSection}>
@@ -182,12 +182,12 @@ const styles = StyleSheet.create({
         paddingHorizontal: 10,
     },
     exitBtn: {
-        backgroundColor: '#22C55E',
+        backgroundColor: '#025EE5',
         width: '100%',
         paddingVertical: 18,
         borderRadius: 16,
         alignItems: 'center',
-        shadowColor: '#22C55E',
+        shadowColor: '#025EE5',
         shadowOffset: { width: 0, height: 4 },
         shadowOpacity: 0.2,
         shadowRadius: 8,

@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
-import React, { useState, useEffect } from 'react';
 import * as Location from 'expo-location';
+import { useRouter } from 'expo-router';
+import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
     ScrollView,
@@ -12,28 +12,49 @@ import {
 } from 'react-native';
 
 import { Colors } from '../src/constants/Colors';
-import LocationCard from '../src/features/booking/components/LocationCard';
-import { useBookingStore } from '../src/store/useBookingStore';
 import { reverseGeocode } from '../src/services/olaMapsApi';
-import { RECENT_SEARCHES } from '../src/constants/locations';
+import { customerApi, SavedAddress } from '../src/services/customerApi';
+import { bookingApi } from '../src/services/bookingApi';
+import { useBookingStore } from '../src/store/useBookingStore';
 
 export default function RoutePlannerScreen() {
     const router = useRouter();
     const { t } = useTranslation();
-    const { 
-        pickups, 
-        drops, 
-        setAddressSheetType, 
+    const {
+        pickups,
+        drops,
+        setAddressSheetType,
         setActiveAddressId,
-        addPickup, 
+        addPickup,
         addDrop,
         removePickup,
         removeDrop,
         setPickups,
         setDrops,
+        setClusterInfo,
     } = useBookingStore();
 
     const [isAutoLocating, setIsAutoLocating] = useState(false);
+    const [loadingCluster, setLoadingCluster] = useState(false);
+    
+    const [recentLocations, setRecentLocations] = useState<any[]>([]);
+    const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([]);
+
+    useEffect(() => {
+        const fetchInitial = async () => {
+            try {
+                const [savedRes, recentRes] = await Promise.all([
+                    customerApi.getSavedAddresses(),
+                    bookingApi.getRecentLocations(5)
+                ]);
+                if (savedRes) setSavedAddresses(Array.isArray(savedRes) ? savedRes : []);
+                if (recentRes) setRecentLocations(Array.isArray(recentRes) ? recentRes : []);
+            } catch (err) {
+                console.error('Error fetching locations:', err);
+            }
+        };
+        fetchInitial();
+    }, []);
 
     useEffect(() => {
         const fetchCurrentLocationForPickup = async () => {
@@ -46,7 +67,7 @@ export default function RoutePlannerScreen() {
                         const { status: reqStatus } = await Location.requestForegroundPermissionsAsync();
                         finalStatus = reqStatus;
                     }
-                    
+
                     if (finalStatus === 'granted') {
                         const location = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
                         const result = await reverseGeocode(location.coords.latitude, location.coords.longitude);
@@ -81,8 +102,9 @@ export default function RoutePlannerScreen() {
         router.push('/drop');
     };
 
-    const handleConfirmRoute = () => {
-        const hasPickup = pickups.some(p => p.location !== null);
+    const handleConfirmRoute = async () => {
+        const pickupLoc = pickups[0]?.location;
+        const hasPickup = !!pickupLoc;
         const hasDrop = drops.some(d => d.location !== null);
 
         if (!hasPickup || !hasDrop) {
@@ -90,7 +112,26 @@ export default function RoutePlannerScreen() {
             return;
         }
 
-        router.push('/select-vehicle');
+        try {
+            setLoadingCluster(true);
+            const res = await customerApi.getAvailableServices(pickupLoc.lat, pickupLoc.lng);
+            if (res && res.clusterId) {
+                setClusterInfo({
+                    clusterId: res.clusterId,
+                    clusterName: res.clusterName || '',
+                    zoneName: res.zoneName || '',
+                    cityName: res.cityName || '',
+                    stateName: res.stateName || '',
+                });
+                router.push('/select-vehicle');
+            } else {
+                alert('Service not available in your pickup location.');
+            }
+        } catch (err: any) {
+            alert(err.message || 'Failed to check service availability.');
+        } finally {
+            setLoadingCluster(false);
+        }
     };
 
     const renderTimelineRow = (
@@ -98,33 +139,51 @@ export default function RoutePlannerScreen() {
         item: { id: string, location: any, details?: any },
         onPress: () => void,
         isLast: boolean,
+        placeholder: string,
+        typeLabel: string,
         onAdd?: () => void,
-        onRemove?: () => void
+        onRemove?: () => void,
+        number?: number
     ) => {
         const hasLocation = !!item.location;
         const address = item.location?.address || item.location?.name || "";
-        const placeholder = item.id.startsWith('p') ? "Where is your pickup?" : "Where is your drop?";
 
         return (
             <View style={styles.timelineRow}>
                 <View style={styles.timelineIconCol}>
-                    <Ionicons name="location-sharp" size={20} color={iconColor} />
+                    <View style={styles.pinContainer}>
+                        <View style={[styles.mainPin, { backgroundColor: iconColor }]}>
+                            {number ? (
+                                <Text style={styles.pinNumber}>{number}</Text>
+                            ) : (
+                                <View style={styles.pickupDot} />
+                            )}
+                        </View>
+                        <View style={[styles.pinPointer, { backgroundColor: iconColor }]} />
+                    </View>
                     {!isLast && <View style={styles.timelineLine} />}
                 </View>
 
                 <TouchableOpacity style={styles.timelineInputBox} onPress={onPress}>
-                    {hasLocation ? (
-                        <View style={styles.cardContent}>
-                            <Text style={styles.addressText} numberOfLines={2}>
-                                {address}
+                    <View style={styles.cardContent}>
+                        {hasLocation ? (
+                            <View>
+                                {(item.details?.name || item.details?.mobile) && (
+                                    <Text style={styles.contactText} numberOfLines={1}>
+                                        {item.details.name}{item.details.name && item.details.mobile ? ' · ' : ''}{item.details.mobile}
+                                    </Text>
+                                )}
+                                <Text style={styles.addressText} numberOfLines={1}>
+                                    {address}
+                                </Text>
+                            </View>
+                        ) : (
+                            <Text style={styles.timelinePlaceholder}>
+                                {placeholder}
                             </Text>
-                        </View>
-                    ) : (
-                        <Text style={styles.timelinePlaceholder}>
-                            {placeholder}
-                        </Text>
-                    )}
-                    
+                        )}
+                    </View>
+
                     <View style={styles.reorderHandle}>
                         <Ionicons name="reorder-two-outline" size={24} color="#D1D5DB" />
                     </View>
@@ -137,7 +196,10 @@ export default function RoutePlannerScreen() {
                         </TouchableOpacity>
                     )}
                     {onAdd && (
-                        <TouchableOpacity onPress={onAdd} style={styles.plusMinBtn}>
+                        <TouchableOpacity onPress={() => {
+                            onAdd();
+                            router.push('/add-stops');
+                        }} style={styles.plusMinBtn}>
                             <Ionicons name="add-circle-outline" size={22} color={Colors.primary} />
                         </TouchableOpacity>
                     )}
@@ -157,24 +219,29 @@ export default function RoutePlannerScreen() {
             </View>
 
             <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
-                
+
                 {/* Timeline Box */}
                 <View style={styles.timelineContainer}>
                     {/* Pickups */}
                     {pickups.map((p, idx) => {
                         const isLastPickup = idx === pickups.length - 1;
-                        // Always show line if there are drops following, or if it's not the last pickup
                         const showLine = !isLastPickup || drops.length > 0;
-                        
+
+                        const typeLabel = pickups.length > 1 ? `Pickup ${idx + 1}` : "Pickup";
+                        const placeholder = `Where is your ${typeLabel.toLowerCase()}?`;
+
                         return (
                             <React.Fragment key={p.id}>
                                 {renderTimelineRow(
-                                    '#111',
+                                    "#10B981", // Solid Green
                                     p,
                                     () => handleLocationPress(p.id, 'pickup'),
                                     !showLine,
-                                    isLastPickup ? addPickup : undefined,
-                                    pickups.length > 1 ? () => removePickup(p.id) : undefined
+                                    placeholder,
+                                    typeLabel,
+                                    undefined, // no multiple pickups allowed
+                                    pickups.length > 1 ? () => removePickup(p.id) : undefined,
+                                    idx + 1
                                 )}
                             </React.Fragment>
                         );
@@ -183,16 +250,22 @@ export default function RoutePlannerScreen() {
                     {/* Drops */}
                     {drops.map((d, idx) => {
                         const isLastDrop = idx === drops.length - 1;
-                        
+
+                        const typeLabel = drops.length > 1 ? `Stop ${idx + 1}` : "Drop Off";
+                        const placeholder = `Where is your ${typeLabel.toLowerCase()}?`;
+
                         return (
                             <React.Fragment key={d.id}>
                                 {renderTimelineRow(
-                                    isLastDrop && d.location ? '#EF4444' : '#111',
+                                    "#EF4444", // More vibrant red
                                     d,
                                     () => handleLocationPress(d.id, 'drop'),
                                     isLastDrop,
+                                    placeholder,
+                                    typeLabel,
                                     isLastDrop ? addDrop : undefined,
-                                    drops.length > 1 ? () => removeDrop(d.id) : undefined
+                                    drops.length > 1 ? () => removeDrop(d.id) : undefined,
+                                    idx + 1
                                 )}
                             </React.Fragment>
                         );
@@ -201,53 +274,89 @@ export default function RoutePlannerScreen() {
 
                 {/* Quick Selection Options Row */}
                 <View style={styles.quickSelectRow}>
-                    <TouchableOpacity style={styles.quickBtn} onPress={() => router.push({ pathname: '/select-on-map', params: { returnTo: 'address-details' }})}>
+                    <TouchableOpacity style={styles.quickBtn} onPress={() => router.push({ pathname: '/select-on-map', params: { returnTo: 'address-details' } })}>
                         <Ionicons name="map-outline" size={18} color={Colors.primary} />
-                        <Text style={[styles.quickBtnText, {color: Colors.primary}]}>Select on map</Text>
+                        <Text style={[styles.quickBtnText, { color: Colors.primary }]}>Select on map</Text>
                     </TouchableOpacity>
                     <View style={styles.quickDivider} />
                     <TouchableOpacity style={styles.quickBtn} onPress={() => router.push('/saved-addresses')}>
                         <Ionicons name="heart" size={18} color={Colors.primary} />
-                        <Text style={[styles.quickBtnText, {color: Colors.primary}]}>Saved Address</Text>
+                        <Text style={[styles.quickBtnText, { color: Colors.primary }]}>Saved Address</Text>
                     </TouchableOpacity>
                 </View>
 
-                {/* Recents */}
-                <View style={styles.recentsSection}>
-                    <Text style={styles.recentsTitle}>Recent Search</Text>
-                    
-                    {RECENT_SEARCHES.map((item) => (
-                        <TouchableOpacity key={item.id} style={styles.recentItem} onPress={() => {
-                            const loc = { name: item.name, address: item.address, lat: item.lat, lng: item.lng };
-                            setDrops(prev => {
-                                const newDrops = [...prev];
-                                const lastIdx = newDrops.length - 1;
-                                newDrops[lastIdx] = { ...newDrops[lastIdx], location: loc };
-                                return newDrops;
-                            });
-                        }}>
-                            <View style={styles.recentIcon}>
-                                <Ionicons name="time-outline" size={18} color="#6B7280" />
-                            </View>
-                            <View style={styles.recentTextCol}>
-                                <Text style={styles.recentName}>{item.name}</Text>
-                                <Text style={styles.recentSub} numberOfLines={1}>{item.address}</Text>
-                            </View>
-                            <TouchableOpacity style={styles.saveIconBtn}>
-                                <Ionicons name="heart-outline" size={20} color="#6B7280" />
+                {/* Saved Places */}
+                {savedAddresses.length > 0 && (
+                    <View style={styles.recentsSection}>
+                        <Text style={styles.recentsTitle}>{t('savedPlaces', 'Saved Places')}</Text>
+
+                        {savedAddresses.map((item, index) => (
+                            <TouchableOpacity key={item.id || index} style={styles.recentItem} onPress={() => {
+                                const loc = { name: item.label, address: item.addressLine, lat: item.latitude, lng: item.longitude };
+                                
+                                setDrops(prev => {
+                                    const newDrops = [...prev];
+                                    const lastIdx = newDrops.length - 1;
+                                    newDrops[lastIdx] = { ...newDrops[lastIdx], location: loc };
+                                    return newDrops;
+                                });
+                            }}>
+                                <View style={styles.recentIcon}>
+                                    <Ionicons name="heart" size={18} color="#6B7280" />
+                                </View>
+                                <View style={styles.recentTextCol}>
+                                    <Text style={styles.recentName}>{item.label}</Text>
+                                    <Text style={styles.recentSub} numberOfLines={1}>{item.addressLine}</Text>
+                                </View>
                             </TouchableOpacity>
-                        </TouchableOpacity>
-                    ))}
-                </View>
+                        ))}
+                    </View>
+                )}
+
+                {/* Recents */}
+                {recentLocations.length > 0 && (
+                    <View style={[styles.recentsSection, { marginTop: savedAddresses.length > 0 ? 20 : 0 }]}>
+                        <Text style={styles.recentsTitle}>Recent Search</Text>
+
+                        {recentLocations.map((item, index) => (
+                            <TouchableOpacity key={item.id || index} style={styles.recentItem} onPress={() => {
+                                const loc = { name: item.addressLine.split(',')[0] || 'Recent', address: item.addressLine, lat: item.latitude, lng: item.longitude };
+                                
+                                const lastDrop = drops[drops.length - 1];
+                                setAddressSheetType('drop');
+                                setActiveAddressId(lastDrop.id);
+
+                                setDrops(prev => {
+                                    const newDrops = [...prev];
+                                    const lastIdx = newDrops.length - 1;
+                                    newDrops[lastIdx] = { ...newDrops[lastIdx], location: loc };
+                                    return newDrops;
+                                });
+                                
+                                router.push('/address-details');
+                            }}>
+                                <View style={styles.recentIcon}>
+                                    <Ionicons name="time-outline" size={18} color="#6B7280" />
+                                </View>
+                                <View style={styles.recentTextCol}>
+                                    <Text style={styles.recentName}>{item.addressLine.split(',')[0] || item.kind || 'Recent'}</Text>
+                                    <Text style={styles.recentSub} numberOfLines={1}>{item.addressLine}</Text>
+                                </View>
+                            </TouchableOpacity>
+                        ))}
+                    </View>
+                )}
             </ScrollView>
 
-            {/* Footer Action */}
             <View style={styles.footer}>
                 <TouchableOpacity
-                    style={styles.confirmBtn}
+                    style={[styles.confirmBtn, loadingCluster && { opacity: 0.7 }]}
                     onPress={handleConfirmRoute}
+                    disabled={loadingCluster}
                 >
-                    <Text style={styles.confirmText}>Confirm & Proceed</Text>
+                    <Text style={styles.confirmText}>
+                        {loadingCluster ? 'Checking availability...' : 'Confirm & Proceed'}
+                    </Text>
                 </TouchableOpacity>
             </View>
         </View>
@@ -267,13 +376,15 @@ const styles = StyleSheet.create({
     },
     backBtn: { marginRight: 15 },
     title: { fontSize: 18, fontWeight: '700', color: '#111' },
-    
+
     scroll: { paddingBottom: 40 },
-    
+
     // Timeline Structure
     timelineContainer: {
-        margin: 20,
-        padding: 16,
+        marginVertical: 15,
+        marginHorizontal: 12,
+        paddingHorizontal: 10,
+        paddingVertical: 12,
         backgroundColor: '#fff',
         borderRadius: 16,
         borderWidth: 1.5,
@@ -286,7 +397,7 @@ const styles = StyleSheet.create({
     },
     timelineIconCol: {
         alignItems: 'center',
-        width: 30,
+        width: 24,
     },
     timelineLine: {
         width: 2,
@@ -297,16 +408,16 @@ const styles = StyleSheet.create({
     },
     timelineInputBox: {
         flex: 1,
-        minHeight: 56,
-        backgroundColor: '#F9FAFB',
+        minHeight: 52,
+        backgroundColor: '#fff',
         borderRadius: 12,
         borderWidth: 1,
-        borderColor: '#E5E7EB',
+        borderColor: '#F3F4F6',
         flexDirection: 'row',
         alignItems: 'center',
-        paddingHorizontal: 12,
-        marginHorizontal: 8,
-        marginBottom: 16,
+        paddingHorizontal: 10,
+        marginHorizontal: 6,
+        marginBottom: 10,
     },
     timelinePlaceholder: {
         fontSize: 14,
@@ -319,11 +430,55 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
         paddingVertical: 8,
     },
+    typeLabel: {
+        fontSize: 10,
+        fontWeight: '700',
+        textTransform: 'uppercase',
+        letterSpacing: 0.5,
+        marginBottom: 2,
+    },
     addressText: {
-        fontSize: 14,
+        fontSize: 13,
+        color: '#6B7280',
+        fontWeight: '500',
+    },
+    contactText: {
+        fontSize: 13,
+        fontWeight: '700',
         color: '#111',
-        fontWeight: '600',
-        lineHeight: 20,
+        marginBottom: 1,
+    },
+    pinContainer: {
+        alignItems: 'center',
+        width: 24,
+        height: 32,
+    },
+    mainPin: {
+        width: 24,
+        height: 24,
+        borderRadius: 12,
+        justifyContent: 'center',
+        alignItems: 'center',
+        zIndex: 2,
+    },
+    pinPointer: {
+        width: 14,
+        height: 14,
+        transform: [{ rotate: '45deg' }],
+        marginTop: -10,
+        zIndex: 1,
+        borderRadius: 2,
+    },
+    pinNumber: {
+        color: '#fff',
+        fontSize: 12,
+        fontWeight: '900',
+    },
+    pickupDot: {
+        width: 8,
+        height: 8,
+        borderRadius: 4,
+        backgroundColor: '#fff',
     },
     reorderHandle: {
         marginLeft: 8,
@@ -331,11 +486,10 @@ const styles = StyleSheet.create({
     actionBlock: {
         flexDirection: 'row',
         alignItems: 'center',
-        height: 56, // Match inputBox minHeight
+        height: 48,
     },
     plusMinBtn: {
-        padding: 4,
-        marginLeft: 4,
+        padding: 2,
     },
 
     // Quick Actions Row
@@ -427,5 +581,5 @@ const styles = StyleSheet.create({
         shadowRadius: 8,
         elevation: 6,
     },
-    confirmText: { color: '#fff', fontSize: 16, fontWeight: '800' },
+    confirmText: { color: Colors.accent, fontSize: 16, fontWeight: '800' },
 });

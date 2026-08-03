@@ -1,76 +1,111 @@
 import { Ionicons } from '@expo/vector-icons';
-import React from 'react';
+import { useRouter } from 'expo-router';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FlatList, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, FlatList, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Colors } from '../constants/Colors';
+import { bookingApi, Booking } from '../services/bookingApi';
 
-const MOCK_ORDERS = [
-    {
-        id: '1',
-        serviceKey: 'twoWheeler',
-        statusKey: 'completed',
-        date: '21 Mar, 10:30 AM',
-        price: '₹145',
-        pickup: 'Home, Sector 62',
-        drop: 'Office, Cyber City',
-    },
-    {
-        id: '2',
-        serviceKey: 'threeWheeler',
-        statusKey: 'inProgress',
-        date: '21 Mar, 12:45 PM',
-        price: '₹280',
-        pickup: 'Mall of India',
-        drop: 'Sector 18 Metro',
-    },
-    {
-        id: '3',
-        serviceKey: 'twoWheeler',
-        statusKey: 'cancelled',
-        date: '20 Mar, 04:15 PM',
-        price: '₹199',
-        pickup: 'Koramangala, Bangalore',
-        drop: 'HSR Layout, Bangalore',
-    }
-];
+const STATUS_COLORS: Record<string, { bg: string; text: string }> = {
+    Created: { bg: '#DBEAFE', text: '#1D4ED8' },
+    SearchingRider: { bg: '#FEF3C7', text: '#92400E' },
+    Accepted: { bg: '#D1FAE5', text: '#065F46' },
+    ArrivedAtPickup: { bg: '#D1FAE5', text: '#065F46' },
+    PickedUp: { bg: '#FEF3C7', text: '#92400E' },
+    Completed: { bg: '#B3D4FF', text: '#166534' },
+    Cancelled: { bg: '#FEE2E2', text: '#991B1B' },
+};
 
 export default function OrdersView() {
     const { t } = useTranslation();
+    const router = useRouter();
+    const [orders, setOrders] = useState<Booking[]>([]);
+    const [loading, setLoading] = useState(true);
+    const [refreshing, setRefreshing] = useState(false);
 
-    const renderOrderItem = ({ item }: { item: typeof MOCK_ORDERS[0] }) => (
-        <View style={styles.orderCard}>
-            <View style={styles.cardHeader}>
-                <View style={styles.serviceInfo}>
-                    <Text style={styles.serviceName}>{t(item.serviceKey)}</Text>
-                    <View style={[styles.statusBadge, { backgroundColor: item.statusKey === 'completed' ? '#DCFCE7' : item.statusKey === 'inProgress' ? '#FEF9C3' : '#FEE2E2' }]}>
-                        <Text style={[styles.statusText, { color: item.statusKey === 'completed' ? '#166534' : item.statusKey === 'inProgress' ? '#854D0E' : '#991B1B' }]}>
-                            {t(item.statusKey)}
-                        </Text>
+    const fetchOrders = useCallback(async () => {
+        try {
+            const data = await bookingApi.getMyBookings();
+            if (data) {
+                setOrders(data);
+            }
+        } catch (error) {
+            console.error('Error fetching orders:', error);
+        } finally {
+            setLoading(false);
+            setRefreshing(false);
+        }
+    }, []);
+
+    useEffect(() => {
+        fetchOrders();
+    }, [fetchOrders]);
+
+    const handleRefresh = () => {
+        setRefreshing(true);
+        fetchOrders();
+    };
+
+    const handleOrderPress = (order: Booking) => {
+        router.push({
+            pathname: '/booking-tracking',
+            params: { bookingId: order.id, bookingCode: order.bookingCode },
+        });
+    };
+
+    const renderOrderItem = ({ item }: { item: Booking }) => {
+        const statusStyle = STATUS_COLORS[item.status] || STATUS_COLORS.Created;
+        const pickupAddress = (item as any).pickupAddressLine || 'Pickup';
+        const dropAddress = item.drops?.[0] ? ((item.drops[0] as any).addressLine || 'Drop') : 'Drop';
+
+        return (
+            <TouchableOpacity style={styles.orderCard} onPress={() => handleOrderPress(item)}>
+                <View style={styles.cardHeader}>
+                    <View style={styles.serviceInfo}>
+                        <Text style={styles.bookingCode}>#{item.bookingCode}</Text>
+                        <View style={[styles.statusBadge, { backgroundColor: statusStyle.bg }]}>
+                            <Text style={[styles.statusText, { color: statusStyle.text }]}>
+                                {item.status}
+                            </Text>
+                        </View>
+                    </View>
+                    <Text style={styles.priceText}>₹{Math.round(item.estimatedFare || 0)}</Text>
+                </View>
+
+                <View style={styles.orderBody}>
+                    {item.riderName && (
+                        <View style={styles.vehicleRow}>
+                            <Ionicons name="person" size={14} color="#6B7280" />
+                            <Text style={styles.vehicleName}> {item.riderName}</Text>
+                        </View>
+                    )}
+
+                    <View style={styles.routeRow}>
+                        <View style={styles.dotsColumn}>
+                            <View style={styles.dotFilled} />
+                            <View style={styles.dotLine} />
+                            <View style={styles.dotOutline} />
+                        </View>
+                        <View style={styles.addressColumn}>
+                            <Text style={styles.addressText} numberOfLines={1}>{pickupAddress}</Text>
+                            <View style={{ height: 10 }} />
+                            <Text style={styles.addressText} numberOfLines={1}>{dropAddress}</Text>
+                        </View>
+                        <Ionicons name="chevron-forward" size={20} color="#D1D5DB" />
                     </View>
                 </View>
-                <Text style={styles.priceText}>{item.price}</Text>
+            </TouchableOpacity>
+        );
+    };
+
+    if (loading) {
+        return (
+            <View style={styles.loadingContainer}>
+                <ActivityIndicator size="large" color={Colors.primary} />
+                <Text style={styles.loadingText}>Loading orders...</Text>
             </View>
-
-            <View style={styles.orderBody}>
-                <View style={styles.vehicleRow}>
-                    <Text style={styles.vehicleName}>{item.date}</Text>
-                </View>
-
-                <View style={styles.routeRow}>
-                    <View style={styles.dotsColumn}>
-                        <View style={styles.dotFilled} />
-                        <View style={styles.dotLine} />
-                        <View style={styles.dotOutline} />
-                    </View>
-                    <View style={styles.addressColumn}>
-                        <Text style={styles.addressText} numberOfLines={1}>{item.pickup}</Text>
-                        <View style={{ height: 10 }} />
-                        <Text style={styles.addressText} numberOfLines={1}>{item.drop}</Text>
-                    </View>
-                </View>
-            </View>
-        </View>
-    );
+        );
+    }
 
     return (
         <View style={styles.container}>
@@ -78,11 +113,25 @@ export default function OrdersView() {
                 <Text style={styles.title}>{t('myOrders')}</Text>
             </View>
             <FlatList
-                data={MOCK_ORDERS}
+                data={orders}
                 keyExtractor={item => item.id}
                 renderItem={renderOrderItem}
                 contentContainerStyle={styles.listContent}
                 showsVerticalScrollIndicator={false}
+                refreshControl={
+                    <RefreshControl
+                        refreshing={refreshing}
+                        onRefresh={handleRefresh}
+                        tintColor={Colors.primary}
+                    />
+                }
+                ListEmptyComponent={() => (
+                    <View style={styles.emptyContainer}>
+                        <Ionicons name="cube-outline" size={64} color="#D1D5DB" />
+                        <Text style={styles.emptyTitle}>No bookings yet</Text>
+                        <Text style={styles.emptySub}>Your booking history will appear here</Text>
+                    </View>
+                )}
             />
         </View>
     );
@@ -92,6 +141,18 @@ const styles = StyleSheet.create({
     container: {
         flex: 1,
         backgroundColor: '#F8F9FA',
+    },
+    loadingContainer: {
+        flex: 1,
+        justifyContent: 'center',
+        alignItems: 'center',
+        backgroundColor: '#F8F9FA',
+    },
+    loadingText: {
+        marginTop: 12,
+        fontSize: 14,
+        color: '#6B7280',
+        fontWeight: '500',
     },
     header: {
         paddingTop: 60,
@@ -133,9 +194,9 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         gap: 10,
     },
-    serviceName: {
-        fontSize: 16,
-        fontWeight: '900',
+    bookingCode: {
+        fontSize: 14,
+        fontWeight: '800',
         color: '#111827',
     },
     statusBadge: {
@@ -168,6 +229,7 @@ const styles = StyleSheet.create({
     routeRow: {
         flexDirection: 'row',
         gap: 12,
+        alignItems: 'center',
     },
     dotsColumn: {
         alignItems: 'center',
@@ -199,5 +261,21 @@ const styles = StyleSheet.create({
         fontSize: 14,
         color: '#4B5563',
         fontWeight: '500',
+    },
+    emptyContainer: {
+        alignItems: 'center',
+        justifyContent: 'center',
+        paddingTop: 80,
+    },
+    emptyTitle: {
+        fontSize: 18,
+        fontWeight: '800',
+        color: '#6B7280',
+        marginTop: 16,
+    },
+    emptySub: {
+        fontSize: 14,
+        color: '#9CA3AF',
+        marginTop: 4,
     },
 });

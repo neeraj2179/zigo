@@ -10,7 +10,7 @@ import {
     View,
 } from 'react-native';
 
-const GREEN = '#22C55E';
+const GREEN = '#025EE5';
 
 interface AddressData {
     house: string;
@@ -331,7 +331,7 @@ const styles = StyleSheet.create({
         gap: 6,
     },
     saveAsActive: {
-        backgroundColor: '#F0FDF4',
+        backgroundColor: '#EBF3FF',
         borderWidth: 1.5,
         borderColor: GREEN,
     },

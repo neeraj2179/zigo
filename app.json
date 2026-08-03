@@ -1,10 +1,10 @@
 {
   "expo": {
-    "name": "zigo",
+    "name": "Move",
     "slug": "zigo-app",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
+    "icon": "./assets/move-logo.png",
     "scheme": "zigo",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
@@ -13,7 +13,10 @@
     },
     "android": {
       "package": "com.neeraj_sharma.zigoapp",
-      "icon": "./assets/icon.png"
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/move-logo.png",
+        "backgroundColor": "#0000FF"
+      }
     },
     "edgeToEdgeEnabled": true,
     "predictiveBackGestureEnabled": false,
@@ -32,7 +35,7 @@
         {
           "image": "./assets/TheamLogo.jpeg",
           "resizeMode": "contain",
-          "backgroundColor": "#047D24"
+          "backgroundColor": "#0000FF"
         }
       ],
       [
@@ -45,6 +48,12 @@
           "ios": {
             "newArchEnabled": true
           }
+        }
+      ],
+      [
+        "expo-contacts",
+        {
+          "contactsPermission": "Allow Zigo to access your contacts to quickly fill in delivery details."
         }
       ]
     ],

@@ -29,7 +29,7 @@ export default function SelectLanguage() {
     return (
         <View style={styles.container}>
             <LinearGradient
-                colors={['#047D24', '#059669']}
+                colors={['#025EE5', '#0047C8']}
                 style={styles.header}
             >
                 <View style={styles.logoContainer}>
