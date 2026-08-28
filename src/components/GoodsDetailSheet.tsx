@@ -4,8 +4,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { bookingApi } from '../services/bookingApi';
 import { useBookingStore } from '../store/useBookingStore';
+import { Colors } from '../constants/Colors';
 
-const GREEN = '#025EE5';
+const GREEN = Colors.primary;
 
 interface GoodsType {
     id: string;
@@ -25,7 +26,7 @@ interface Props {
 
 export default function GoodsDetailSheet({ visible, onClose, onConfirm, confirmButtonText }: Props) {
     const bottomSheetRef = useRef<BottomSheet>(null);
-    const snapPoints = useMemo(() => ['70%', '95%'], []);
+    const snapPoints = useMemo(() => ['80%', '100%'], []);
     const { setSelectedGoodsType, setGoodsDetails, selectedGoodsTypeId, goodsWeight, goodsPackages, goodsWorth } = useBookingStore();
 
     const [categories, setCategories] = useState<GoodsType[]>([]);
@@ -36,6 +37,10 @@ export default function GoodsDetailSheet({ visible, onClose, onConfirm, confirmB
     const [weight, setWeight] = useState(goodsWeight || '');
     const [packages, setPackages] = useState(goodsPackages || '');
     const [worth, setWorth] = useState(goodsWorth || '');
+
+    // Restricted items state
+    const [restrictedItems, setRestrictedItems] = useState<any[]>([]);
+    const [showRestrictedList, setShowRestrictedList] = useState(false);
 
     useEffect(() => {
         if (visible) {
@@ -53,23 +58,43 @@ export default function GoodsDetailSheet({ visible, onClose, onConfirm, confirmB
     }, [visible, selectedGoodsTypeId, goodsWeight, goodsPackages, goodsWorth, expandedId]);
 
     useEffect(() => {
-        const fetchCategories = async () => {
+        const fetchCategoriesAndRestricted = async () => {
             setLoading(true);
             try {
-                const types = await bookingApi.getGoodsTypes();
+                const [types, restricted] = await Promise.all([
+                    bookingApi.getGoodsTypes(),
+                    bookingApi.getRestrictedItems()
+                ]);
+
+                if (restricted && restricted.length > 0) {
+                    setRestrictedItems(restricted);
+                }
+
                 if (types && types.length > 0) {
                     setCategories(types);
                     if (!selectedGoodsTypeId) {
-                        setExpandedId(types[0].id);
+                        // Auto-select the first goods type by default
+                        const firstType = types[0];
+                        setExpandedId(firstType.id);
+                        // Pre-fill defaults from the first type
+                        const defaultWeight = firstType.defaultWeightKg ? firstType.defaultWeightKg.toString() : '';
+                        const defaultPkgs = firstType.defaultPackageCount ? firstType.defaultPackageCount.toString() : '1';
+                        const defaultWorth = firstType.defaultDeclaredValue ? firstType.defaultDeclaredValue.toString() : '';
+                        setWeight(defaultWeight);
+                        setPackages(defaultPkgs);
+                        setWorth(defaultWorth);
+                        // Auto-save to the store so review-booking has it by default
+                        setSelectedGoodsType(firstType.id, firstType.name);
+                        setGoodsDetails(defaultWeight, defaultPkgs, defaultWorth);
                     }
                 }
             } catch (err) {
-                console.warn('[GoodsDetailSheet] Failed to fetch goods types', err);
+                console.warn('[GoodsDetailSheet] Failed to fetch goods types or restricted items', err);
             } finally {
                 setLoading(false);
             }
         };
-        fetchCategories();
+        fetchCategoriesAndRestricted();
     }, [selectedGoodsTypeId]);
 
     const handleSheetChange = useCallback((index: number) => {
@@ -137,21 +162,40 @@ export default function GoodsDetailSheet({ visible, onClose, onConfirm, confirmB
                 contentContainerStyle={styles.scrollContent}
             >
                 {/* Restricted Items Banner */}
-                <View style={styles.restrictedBanner}>
-                    <View style={styles.restrictedLeft}>
-                        <View style={styles.restrictedIconBox}>
-                            <Ionicons name="cube" size={24} color="#C49F7A" />
-                            <Ionicons name="ban" size={14} color="#EF4444" style={styles.banBadge} />
+                <View style={[styles.restrictedBanner, showRestrictedList && styles.restrictedBannerExpanded]}>
+                    <TouchableOpacity 
+                        style={styles.restrictedHeader} 
+                        activeOpacity={0.8}
+                        onPress={() => setShowRestrictedList(!showRestrictedList)}
+                    >
+                        <View style={styles.restrictedLeft}>
+                            <View style={styles.iconBoxWarning}>
+                                <Ionicons name="cube" size={20} color="#D97706" />
+                                <View style={styles.iconBoxNoEntry}>
+                                    <Ionicons name="ban" size={14} color="#DC2626" />
+                                </View>
+                            </View>
+                            <View style={styles.restrictedTextWrap}>
+                                <Text style={styles.restrictedTitle}>Restricted Items</Text>
+                                <Text style={styles.restrictedSub}>Narcotics drugs, explosives & more</Text>
+                            </View>
                         </View>
-                        <View style={styles.restrictedTextWrap}>
-                            <Text style={styles.restrictedTitle}>Restricted Items</Text>
-                            <Text style={styles.restrictedSub}>Narcotics drugs, explosives & more</Text>
+                        <View style={styles.seeAllBtn}>
+                            <Text style={styles.seeAllText}>{showRestrictedList ? 'Hide' : 'See All'}</Text>
+                            <Ionicons name={showRestrictedList ? "chevron-up" : "chevron-down"} size={14} color={GREEN} />
                         </View>
-                    </View>
-                    <TouchableOpacity style={styles.seeAllBtn}>
-                        <Text style={styles.seeAllText}>See All</Text>
-                        <Ionicons name="chevron-down" size={14} color={GREEN} />
                     </TouchableOpacity>
+                    
+                    {showRestrictedList && restrictedItems.length > 0 && (
+                        <View style={styles.restrictedGrid}>
+                            {restrictedItems.map((item, idx) => (
+                                <View key={item.id || idx} style={styles.restrictedGridItem}>
+                                    <View style={styles.bulletPoint} />
+                                    <Text style={styles.restrictedGridText}>{item.name}</Text>
+                                </View>
+                            ))}
+                        </View>
+                    )}
                 </View>
 
                 {loading ? (
@@ -310,34 +354,42 @@ const styles = StyleSheet.create({
     },
     
     restrictedBanner: {
+        backgroundColor: '#FEF3C7',
+        borderRadius: 12,
+        marginBottom: 20,
+        overflow: 'hidden',
+    },
+    restrictedBannerExpanded: {
+        paddingBottom: 16,
+    },
+    restrictedHeader: {
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
-        backgroundColor: '#FFF8E1',
-        borderRadius: 12,
         padding: 12,
-        marginBottom: 20,
     },
     restrictedLeft: {
         flexDirection: 'row',
         alignItems: 'center',
         gap: 12,
+        flex: 1,
     },
-    restrictedIconBox: {
-        width: 40,
-        height: 40,
-        backgroundColor: '#FDE6C8',
-        borderRadius: 8,
+    iconBoxWarning: {
+        position: 'relative',
+        width: 28,
+        height: 28,
         alignItems: 'center',
         justifyContent: 'center',
+        backgroundColor: '#FDE68A',
+        borderRadius: 8,
     },
-    banBadge: {
+    iconBoxNoEntry: {
         position: 'absolute',
         bottom: -4,
-        right: -4,
-        backgroundColor: '#fff',
-        borderRadius: 7,
-        overflow: 'hidden',
+        right: -6,
+        backgroundColor: '#FEF3C7',
+        borderRadius: 8,
+        padding: 1,
     },
     restrictedTextWrap: {
         flex: 1,
@@ -345,7 +397,7 @@ const styles = StyleSheet.create({
     restrictedTitle: {
         fontSize: 14,
         fontWeight: '800',
-        color: '#1F2937',
+        color: '#111827',
     },
     restrictedSub: {
         fontSize: 12,
@@ -361,6 +413,34 @@ const styles = StyleSheet.create({
         fontSize: 13,
         fontWeight: '700',
         color: GREEN,
+    },
+    restrictedGrid: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        paddingHorizontal: 16,
+        paddingTop: 12,
+        borderTopWidth: 1,
+        borderTopStyle: 'dashed',
+        borderTopColor: '#FDE68A',
+    },
+    restrictedGridItem: {
+        width: '50%',
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginBottom: 12,
+        paddingRight: 8,
+    },
+    bulletPoint: {
+        width: 4,
+        height: 4,
+        borderRadius: 2,
+        backgroundColor: '#4B5563',
+        marginRight: 8,
+    },
+    restrictedGridText: {
+        fontSize: 12,
+        color: '#1F2937',
+        fontWeight: '500',
     },
     
     loadingBox: {
@@ -465,7 +545,7 @@ const styles = StyleSheet.create({
         backgroundColor: '#93C5FD',
     },
     confirmBtnText: {
-        color: '#fff',
+        color: Colors.accent,
         fontSize: 16,
         fontWeight: '700',
     },

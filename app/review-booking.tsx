@@ -24,7 +24,7 @@ import { useBookingStore } from '../src/store/useBookingStore';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
-type SheetType = 'NONE' | 'LOCATIONS' | 'PAYMENT' | 'PICKUP_TIME' | 'COUPON' | 'GST' | 'TERMS';
+type SheetType = 'NONE' | 'LOCATIONS' | 'PAYMENT' | 'PICKUP_TIME' | 'COUPON' | 'GST' | 'TERMS' | 'RESTRICTED_ITEMS';
 
 export default function ReviewBookingScreen() {
     const router = useRouter();
@@ -51,9 +51,18 @@ export default function ReviewBookingScreen() {
     const [isGoodsSheetOpen, setIsGoodsSheetOpen] = useState(false);
     const bottomSheetRef = useRef<BottomSheet>(null);
 
+    const [restrictedItems, setRestrictedItems] = useState<any[]>([]);
+
+    // Fetch restricted items on mount
+    React.useEffect(() => {
+        bookingApi.getRestrictedItems()
+            .then(res => setRestrictedItems(res || []))
+            .catch(err => console.warn('Failed to load restricted items', err));
+    }, []);
+
     // Dynamic snap points based on content type
     const snapPoints = useMemo(() => {
-        if (activeSheet === 'COUPON' || activeSheet === 'LOCATIONS') {
+        if (activeSheet === 'COUPON' || activeSheet === 'LOCATIONS' || activeSheet === 'RESTRICTED_ITEMS') {
             return ['60%', '95%'];
         }
         if (activeSheet === 'PAYMENT' || activeSheet === 'GST' || activeSheet === 'TERMS') {
@@ -72,6 +81,9 @@ export default function ReviewBookingScreen() {
     const couponDiscount = 0; // No coupon system built yet
     const addOnTotal = selectedAddOns.reduce((acc, id) => acc + (id === 'receiving' ? 15 : 0), 0);
     const grandTotal = basePrice + addOnTotal - couponDiscount;
+
+    // ETA text from vehicle data
+    const etaText = selectedVehicle?.time || '19 mins';
 
     const openSheet = (type: SheetType) => {
         setActiveSheet(type);
@@ -113,8 +125,6 @@ export default function ReviewBookingScreen() {
                 }));
 
             // Build goods payload from global store (set by goods.tsx)
-            // goods[] = [{productCategoryId, id, typeId, typeLabel, value, quantity, pickupId, dropId, handlingNote, deliveryNote, ...}]
-            // Group by productCategoryId for structured payload
             const goodsMap: Record<string, any[]> = {};
             goods.forEach((item: any) => {
                 const catId = item.productCategoryId || item.categoryId || 'unknown';
@@ -324,7 +334,7 @@ export default function ReviewBookingScreen() {
                                     <Ionicons name="pencil" size={20} color={Colors.primary} />
                                 </View>
                             </View>
-                            <Text style={styles.gstTitle}>Add GSTIN</Text>
+                            <Text style={styles.gstSheetTitle}>Add GSTIN</Text>
                             <Text style={styles.gstSub}>Get invoices with GSTIN for your future orders and claim Input Tax Credit</Text>
 
                             <View style={styles.gstInputOverlay}>
@@ -365,6 +375,30 @@ export default function ReviewBookingScreen() {
                         </TouchableOpacity>
                     </BottomSheetView>
                 );
+            case 'RESTRICTED_ITEMS':
+                return (
+                    <View style={[styles.sheetContent, { flex: 1, paddingBottom: 0 }]}>
+                        <Text style={styles.sheetTitle}>Restricted Items</Text>
+                        <Text style={styles.sheetSubLabel} style={{marginTop: 8, marginBottom: 16, color: '#6B7280'}}>Please do not send these items via Zigo</Text>
+                        <BottomSheetScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 40 }}>
+                            <View style={styles.restrictedList}>
+                                {restrictedItems.length > 0 ? restrictedItems.map((item) => (
+                                    <View key={item.id} style={styles.restrictedItemRow}>
+                                        <View style={styles.restrictedItemIconBox}>
+                                            <Ionicons name="warning-outline" size={20} color="#EF4444" />
+                                        </View>
+                                        <View style={styles.restrictedItemTextCol}>
+                                            <Text style={styles.restrictedItemTitle}>{item.name}</Text>
+                                            <Text style={styles.restrictedItemDesc}>{item.description}</Text>
+                                        </View>
+                                    </View>
+                                )) : (
+                                    <Text style={{color: '#9CA3AF'}}>No restricted items loaded.</Text>
+                                )}
+                            </View>
+                        </BottomSheetScrollView>
+                    </View>
+                );
         }
     };
 
@@ -387,25 +421,34 @@ export default function ReviewBookingScreen() {
                         <Image source={selectedVehicle?.image} style={styles.vehicleImg} resizeMode="contain" />
                         <View style={styles.vehicleInfo}>
                             <Text style={styles.vehicleName}>{selectedVehicle?.name || 'E Loader'}</Text>
-                            <TouchableOpacity>
+                            <TouchableOpacity onPress={() => openSheet('LOCATIONS')}>
                                 <Text style={styles.vehicleLinkText}>View Address Details</Text>
                             </TouchableOpacity>
                         </View>
-                        <Text style={styles.etaText}>10 mins away</Text>
+                        <Text style={styles.etaText}>{etaText} away</Text>
                     </View>
                     <View style={styles.vehicleTimeInfoBox}>
                         <Ionicons name="time-outline" size={14} color="#4B5563" />
                         <Text style={styles.vehicleTimeText}>Free 40 mins of loading-unloading time included.</Text>
-                        <Ionicons name="information-circle-outline" size={16} color="#025EE5" style={{marginLeft: 'auto'}} />
+                        <TouchableOpacity onPress={() => openSheet('TERMS')}>
+                            <Ionicons name="information-circle-outline" size={16} color={Colors.primary} />
+                        </TouchableOpacity>
                     </View>
                 </View>
+
+                {/* 2b. Default Goods Summary — pre-selected */}
+                <DefaultGoodsSummary
+                    vehicleName={selectedVehicle?.name || 'Scooter'}
+                    onChange={() => setIsGoodsSheetOpen(true)}
+                    onToggleRestricted={() => openSheet('RESTRICTED_ITEMS')}
+                />
 
                 {/* 3. GST Details */}
                 <Text style={styles.sectionLabel}>GST Details</Text>
                 <View style={styles.gstCard}>
                     <View style={styles.gstTop}>
                         <View style={styles.gstIconBox}>
-                            <Ionicons name="document-text" size={20} color="#025EE5" />
+                            <Ionicons name="document-text" size={20} color={Colors.primary} />
                             <Text style={styles.gstBillText}>BILL</Text>
                         </View>
                         <View style={styles.gstTextCol}>
@@ -425,7 +468,7 @@ export default function ReviewBookingScreen() {
                 <Text style={styles.sectionLabel}>Offers and Discounts</Text>
                 <TouchableOpacity style={styles.couponRow} onPress={() => openSheet('COUPON')}>
                     <View style={styles.couponLeft}>
-                        <Ionicons name="pricetag" size={20} color="#10B981" />
+                        <Ionicons name="pricetag" size={20} color={Colors.success} />
                         <Text style={styles.couponText}>Apply Coupon</Text>
                     </View>
                     <Ionicons name="chevron-forward" size={20} color="#111" />
@@ -451,44 +494,41 @@ export default function ReviewBookingScreen() {
                         <Text style={styles.fareLabel}>Trip Fare <Text style={styles.fareLabelLight}>(incl. Toll)</Text></Text>
                         <Text style={styles.fareValue}>₹{basePrice + addOnTotal}</Text>
                     </View>
-                    <View style={styles.divider} />
-                    <View style={styles.fareRow}>
-                        <Text style={styles.fareLabel}>Net Fare</Text>
-                        <Text style={styles.fareValue}>₹{grandTotal}</Text>
-                    </View>
-                    <View style={styles.divider} />
-                    <View style={styles.fareRow}>
-                        <Text style={styles.fareTotalLabel}>Amount Payable <Text style={styles.fareTotalLight}>(rounded)</Text></Text>
-                        <Text style={styles.fareTotalValue}>₹{grandTotal}</Text>
-                    </View>
                 </View>
 
-                {/* 6. Read before Booking */}
-                <Text style={styles.sectionLabel}>Read before Booking</Text>
-                <View style={styles.rulesCard}>
-                    {[
-                        "Fare doesn't include labour charges for loading & unloading",
-                        "Fare includes 40 mins free loading/unloading time.",
-                        "₹ 2.5/min for additional loading/unloading time.",
-                        "Fare may change if route or location changes.",
-                        "Parking charges to be paid by customer.",
-                        "Fare includes toll and permit charges, if any.",
-                        "We don't allow overloading."
-                    ].map((rule, idx) => (
-                        <View key={idx} style={styles.ruleRow}>
-                            <View style={styles.ruleBullet} />
-                            <Text style={styles.ruleText}>{rule}</Text>
+                {/* 6. Payment Method + View Breakup */}
+                <View style={styles.paymentSummaryRow}>
+                    <TouchableOpacity style={styles.paymentMethodBox} onPress={() => openSheet('PAYMENT')}>
+                        <Ionicons name="cash-outline" size={20} color="#4B5563" />
+                        <View style={styles.paymentMethodTextCol}>
+                            <Text style={styles.paymentMethodLabel}>Choose Payment Method</Text>
+                            <View style={styles.paymentMethodValueRow}>
+                                <Text style={styles.paymentMethodValue}>{paymentMethod}</Text>
+                                <Ionicons name="chevron-down" size={14} color="#6B7280" />
+                            </View>
                         </View>
-                    ))}
+                    </TouchableOpacity>
+                    <View style={styles.paymentTotalCol}>
+                        <Text style={styles.paymentTotalAmount}>₹{grandTotal}</Text>
+                        <TouchableOpacity onPress={() => openSheet('TERMS')}>
+                            <Text style={styles.viewBreakupText}>View Breakup</Text>
+                        </TouchableOpacity>
+                    </View>
                 </View>
 
                 <View style={{ height: 100 }} />
             </ScrollView>
 
-            {/* 7. Fixed Bottom Bar */}
+            {/* 7. Fixed Bottom Bar — Book Button */}
             <View style={styles.footer}>
-                <TouchableOpacity style={styles.chooseGoodsBtn} onPress={() => setIsGoodsSheetOpen(true)}>
-                    <Text style={styles.chooseGoodsText}>{isBooking ? 'Booking...' : 'Choose Goods Type'}</Text>
+                <TouchableOpacity 
+                    style={[styles.bookBtn, isBooking && styles.bookBtnDisabled]} 
+                    onPress={handleConfirmBooking}
+                    disabled={isBooking}
+                >
+                    <Text style={styles.bookBtnText}>
+                        {isBooking ? 'Booking...' : `Book ${selectedVehicle?.name || 'Vehicle'}`}
+                    </Text>
                 </TouchableOpacity>
             </View>
 
@@ -497,7 +537,6 @@ export default function ReviewBookingScreen() {
                 onClose={() => setIsGoodsSheetOpen(false)}
                 onConfirm={() => {
                     setIsGoodsSheetOpen(false);
-                    handleConfirmBooking();
                 }}
             />
 
@@ -529,20 +568,20 @@ const styles = StyleSheet.create({
     vehicleImg: { width: 60, height: 60, marginRight: 16 },
     vehicleInfo: { flex: 1 },
     vehicleName: { fontSize: 18, fontWeight: '800', color: '#111827' },
-    vehicleLinkText: { fontSize: 13, fontWeight: '700', color: '#025EE5', marginTop: 4 },
-    etaText: { fontSize: 13, fontWeight: '800', color: '#10B981', alignSelf: 'flex-start', marginTop: 4 },
+    vehicleLinkText: { fontSize: 13, fontWeight: '700', color: Colors.primary, marginTop: 4 },
+    etaText: { fontSize: 13, fontWeight: '800', color: Colors.success, alignSelf: 'flex-start', marginTop: 4 },
     vehicleTimeInfoBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#F3F4F6', padding: 12, marginHorizontal: 12, marginBottom: 12, borderRadius: 8, gap: 8 },
     vehicleTimeText: { fontSize: 12, color: '#4B5563', flex: 1 },
 
     gstCard: { backgroundColor: '#fff', borderRadius: 12, borderWidth: 1, borderColor: '#E5E7EB', overflow: 'hidden' },
     gstTop: { flexDirection: 'row', padding: 16, alignItems: 'center' },
     gstIconBox: { alignItems: 'center', justifyContent: 'center', marginRight: 12, opacity: 0.8 },
-    gstBillText: { fontSize: 9, fontWeight: '900', color: '#025EE5', marginTop: -2 },
+    gstBillText: { fontSize: 9, fontWeight: '900', color: Colors.primary, marginTop: -2 },
     gstTextCol: { flex: 1 },
     gstTitle: { fontSize: 16, fontWeight: '800', color: '#111827' },
     gstSubTitle: { fontSize: 13, color: '#6B7280', marginTop: 2 },
-    addGstinBtn: { borderWidth: 1, borderColor: '#025EE5', borderRadius: 6, paddingHorizontal: 12, paddingVertical: 6 },
-    addGstinText: { fontSize: 12, fontWeight: '700', color: '#025EE5' },
+    addGstinBtn: { borderWidth: 1, borderColor: Colors.primary, borderRadius: 6, paddingHorizontal: 12, paddingVertical: 6 },
+    addGstinText: { fontSize: 12, fontWeight: '700', color: Colors.primary },
     gstGradientBox: { paddingVertical: 10, paddingHorizontal: 16 },
     gstGradientText: { fontSize: 13, color: '#00838F', textAlign: 'center' },
 
@@ -556,27 +595,72 @@ const styles = StyleSheet.create({
     coinImg: { width: 22, height: 22 },
     coinsText: { fontSize: 14, fontWeight: '500', color: '#9CA3AF' },
     useCoinsText: { fontSize: 14, fontWeight: '700', color: '#9CA3AF' },
-    coinsBanner: { backgroundColor: '#310E68', paddingVertical: 12, alignItems: 'center' },
+    coinsBanner: { backgroundColor: Colors.purpleDark, paddingVertical: 12, alignItems: 'center' },
     coinsBannerText: { color: '#fff', fontSize: 13, fontWeight: '700' },
 
     fareCard: { backgroundColor: '#fff', borderRadius: 12, borderWidth: 1, borderColor: '#E5E7EB', padding: 16 },
-    fareRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 12 },
+    fareRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 6 },
     fareLabel: { fontSize: 15, color: '#4B5563', fontWeight: '500' },
     fareLabelLight: { color: '#9CA3AF' },
-    fareValue: { fontSize: 15, color: '#111827', fontWeight: '500' },
-    divider: { height: 1, backgroundColor: '#F3F4F6', marginHorizontal: -16 },
-    fareTotalLabel: { fontSize: 15, fontWeight: '800', color: '#111827' },
-    fareTotalLight: { color: '#9CA3AF', fontWeight: '500' },
-    fareTotalValue: { fontSize: 15, fontWeight: '800', color: '#111827' },
+    fareValue: { fontSize: 15, color: '#111827', fontWeight: '700' },
 
-    rulesCard: { backgroundColor: '#fff', borderRadius: 12, borderWidth: 1, borderColor: '#E5E7EB', padding: 16, gap: 10 },
-    ruleRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
-    ruleBullet: { width: 4, height: 4, borderRadius: 2, backgroundColor: '#9CA3AF', marginTop: 8 },
-    ruleText: { fontSize: 13, color: '#6B7280', flex: 1, lineHeight: 18 },
+    /* Payment Summary Row */
+    paymentSummaryRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        backgroundColor: '#fff',
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: '#E5E7EB',
+        padding: 16,
+        marginTop: 12,
+    },
+    paymentMethodBox: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+        flex: 1,
+    },
+    paymentMethodTextCol: {
+        flex: 1,
+    },
+    paymentMethodLabel: {
+        fontSize: 12,
+        color: '#6B7280',
+        fontWeight: '500',
+    },
+    paymentMethodValueRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 4,
+        marginTop: 2,
+    },
+    paymentMethodValue: {
+        fontSize: 15,
+        fontWeight: '700',
+        color: '#111827',
+    },
+    paymentTotalCol: {
+        alignItems: 'flex-end',
+    },
+    paymentTotalAmount: {
+        fontSize: 18,
+        fontWeight: '800',
+        color: '#111827',
+    },
+    viewBreakupText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: Colors.primary,
+        marginTop: 2,
+    },
 
+    /* Footer */
     footer: { position: 'absolute', bottom: 0, width: SCREEN_WIDTH, backgroundColor: '#F0F4F8', paddingHorizontal: 16, paddingBottom: Platform.OS === 'ios' ? 34 : 16, paddingTop: 16 },
-    chooseGoodsBtn: { backgroundColor: '#1A63F4', height: 54, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-    chooseGoodsText: { color: '#fff', fontSize: 16, fontWeight: '700' },
+    bookBtn: { backgroundColor: Colors.primary, height: 56, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+    bookBtnDisabled: { backgroundColor: '#93C5FD' },
+    bookBtnText: { color: Colors.accent, fontSize: 17, fontWeight: '800' },
     
     // Bottom sheet stuff
     sheetContent: { padding: 20, paddingBottom: 40 },
@@ -592,7 +676,7 @@ const styles = StyleSheet.create({
     offerMainRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
     offerCodeBadge: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 4, borderWidth: 1, borderColor: '#D1D5DB', borderStyle: 'dashed', backgroundColor: '#F9FAFB' },
     offerCodeText: { fontSize: 12, fontWeight: '700', color: '#4B5563', letterSpacing: 0.5 },
-    offerApplyBtn: { paddingVertical: 8, paddingHorizontal: 16, borderRadius: 6, backgroundColor: '#D1D5DB' },
+    offerApplyBtn: { paddingVertical: 8, paddingHorizontal: 16, borderRadius: 6, backgroundColor: Colors.primary },
     offerApplyBtnText: { color: '#fff', fontSize: 12, fontWeight: '800' },
     offerTitle: { fontSize: 16, fontWeight: '800', color: '#111827' },
     offerDesc: { fontSize: 13, color: '#6B7280', marginTop: 4 },
@@ -600,15 +684,18 @@ const styles = StyleSheet.create({
     gstCenterContent: { alignItems: 'center' },
     gstIllustration: { width: 100, height: 100, borderRadius: 50, backgroundColor: Colors.primaryLight, alignItems: 'center', justifyContent: 'center', marginBottom: 24 },
     gstIconOverlay: { position: 'absolute', bottom: 0, right: 0, width: 32, height: 32, borderRadius: 16, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', elevation: 3 },
-    gstTitle: { fontSize: 20, fontWeight: '800', color: '#111827', marginBottom: 8 },
+    gstSheetTitle: { fontSize: 20, fontWeight: '800', color: '#111827', marginBottom: 8 },
     gstSub: { fontSize: 14, color: '#6B7280', textAlign: 'center', lineHeight: 20, paddingHorizontal: 20, marginBottom: 32 },
     gstInputOverlay: { width: '100%', marginBottom: 32 },
     gstLabel: { fontSize: 14, fontWeight: '700', color: '#111827', marginBottom: 8 },
     gstInputBox: { height: 52, width: '100%', backgroundColor: '#F9FAFB', borderRadius: 10, justifyContent: 'center', paddingHorizontal: 16, borderWidth: 1, borderColor: '#F3F4F6' },
     gstPlaceholder: { color: '#D1D5DB', fontSize: 15 },
     gstConfirmBtn: { height: 52, width: '100%', backgroundColor: Colors.primary, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-    gstConfirmBtnText: { color: Colors.accent, fontSize: 16, fontWeight: '800' },
+    gstConfirmBtnText: { color: '#fff', fontSize: 16, fontWeight: '800' },
     termsList: { gap: 12, marginVertical: 24 },
+    bulletRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+    bullet: { width: 4, height: 4, borderRadius: 2, backgroundColor: '#9CA3AF', marginTop: 8 },
+    bulletText: { fontSize: 13, color: '#6B7280', flex: 1, lineHeight: 18 },
     changeBtn: { backgroundColor: '#F3F4F6', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8 },
     changeBtnText: { fontSize: 12, fontWeight: '700', color: Colors.primary },
     locationList: { gap: 16 },
@@ -624,4 +711,10 @@ const styles = StyleSheet.create({
     radio: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: '#D1D5DB', alignItems: 'center', justifyContent: 'center' },
     radioActive: { borderColor: Colors.primary },
     radioInner: { width: 10, height: 10, borderRadius: 5, backgroundColor: Colors.primary },
+    restrictedList: { paddingBottom: 24, gap: 16, marginTop: 8 },
+    restrictedItemRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#FEF2F2', padding: 14, borderRadius: 12, borderWidth: 1, borderColor: '#FEE2E2' },
+    restrictedItemIconBox: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#FEE2E2', alignItems: 'center', justifyContent: 'center', marginRight: 12 },
+    restrictedItemTextCol: { flex: 1 },
+    restrictedItemTitle: { fontSize: 15, fontWeight: '700', color: '#991B1B', marginBottom: 2 },
+    restrictedItemDesc: { fontSize: 12, color: '#B91C1C', lineHeight: 18 },
 });

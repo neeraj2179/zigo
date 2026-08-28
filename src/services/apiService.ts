@@ -5,6 +5,7 @@ interface RequestOptions {
     method?: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH';
     body?: any;
     headers?: Record<string, string>;
+    silent?: boolean; // If true, suppress console.error for expected failures
 }
 
 /** Flag to prevent multiple simultaneous refresh attempts */
@@ -128,7 +129,9 @@ export async function apiRequest<T>(endpoint: string, options: RequestOptions = 
         }
         
         if (!response.ok || data.success === false) {
-            console.error(`[API Service] Response Error:`, data);
+            if (!options.silent) {
+                console.error(`[API Service] Response Error:`, data);
+            }
             
             // Extract the first validation error if they exist for a cleaner UI
             let errorMessage = data.message || `Request failed with status ${response.status}`;

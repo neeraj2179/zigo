@@ -7,6 +7,8 @@ import moveLogo from '../assets/move-logo.png';
 import { useBookingStore } from '../src/store/useBookingStore';
 import { useLanguageStore } from '../src/store/useLanguageStore';
 import { useAuthStore } from '../src/store/useAuthStore';
+import { bookingApi } from '../src/services/bookingApi';
+import { navigateToResumeScreen } from '../src/utils/resumeNavigation';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -114,7 +116,32 @@ export default function Splash() {
 
         let nextPath = '/select-language';
         if (isLanguageSelected) {
-            nextPath = isAuthenticated ? '/home' : '/login';
+          if (isAuthenticated) {
+            // ── Active-booking check ─────────────────────────────────────────
+            // Call the backend before navigating so we can resume the customer
+            // directly on the correct screen (Tracking / Payment) instead of
+            // dropping them on Home.
+            try {
+              const activeData = await bookingApi.getActiveBooking();
+              const didResume = navigateToResumeScreen(activeData, router);
+              if (didResume) {
+                // Navigation already performed — skip the fade-out+replace below.
+                Animated.timing(exitOpacity, {
+                  toValue: 0,
+                  duration: 500,
+                  useNativeDriver: true,
+                }).start();
+                return;
+              }
+            } catch (e) {
+              // If the active-booking check fails for any reason, fall through
+              // to the normal Home route so the user isn't stuck.
+              console.warn('[Splash] Active booking check failed, falling back to home:', e);
+            }
+            nextPath = '/home';
+          } else {
+            nextPath = '/login';
+          }
         }
 
         if (permResult.status !== 'granted') {

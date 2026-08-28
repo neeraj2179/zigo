@@ -1,4 +1,4 @@
-import React, { useMemo, useRef } from 'react';
+import React, { useMemo, useRef, useEffect } from 'react';
 import { StyleSheet, View, ActivityIndicator, Platform } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { OLA_MAPS_API_KEY } from '../constants/mapConfig';
@@ -15,74 +15,107 @@ interface Props {
   sheetCoverage?: number;
   selectedVehicleCategory?: string;
   vehicleImageUri?: string;
-  /** Number of real vehicles from the API — controls how many map markers are shown */
   vehicleCount?: number;
-  /** Live rider location for tracking screen */
-  riderLocation?: { lat: number; lng: number } | null;
+  /** Live rider location for tracking */
+  riderLocation?: { lat: number; lng: number; headingDegrees?: number } | null;
+  /** Status/Phase of the trip */
+  tripStatus?: string;
 }
 
-export default function RoutePreviewMap({ pickups, drops, sheetCoverage = 0.70, selectedVehicleCategory = "", vehicleImageUri = "", vehicleCount = 1, riderLocation = null }: Props) {
-    const webViewRef = useRef<WebView>(null);
+export default function RoutePreviewMap({
+  pickups,
+  drops,
+  sheetCoverage = 0,
+  selectedVehicleCategory = "",
+  vehicleImageUri = "",
+  vehicleCount = 1,
+  riderLocation = null,
+  tripStatus = "Accepted",
+}: Props) {
+  const webViewRef = useRef<WebView>(null);
 
-    const pickupPoints = useMemo(() =>
-      pickups.filter(p => p.location).map(p => ({
-        lat: p.location!.lat, lng: p.location!.lng, name: p.location!.name,
-      })), [pickups]);
+  // Use primitive string keys for stable memoization so GPS updates do NOT cause html re-creation
+  const pickupsKey = useMemo(
+    () => JSON.stringify(pickups.filter((p) => p.location).map((p) => ({ lat: p.location!.lat, lng: p.location!.lng, name: p.location!.name }))),
+    [pickups]
+  );
 
-    const dropPoints = useMemo(() =>
-      drops.filter(d => d.location).map(d => ({
-        lat: d.location!.lat, lng: d.location!.lng, name: d.location!.name,
-      })), [drops]);
+  const dropsKey = useMemo(
+    () => JSON.stringify(drops.filter((d) => d.location).map((d) => ({ lat: d.location!.lat, lng: d.location!.lng, name: d.location!.name }))),
+    [drops]
+  );
 
-    const allPoints = useMemo(() => [...pickupPoints, ...dropPoints], [pickupPoints, dropPoints]);
+  const html = useMemo(() => {
+    const mapIconsJson = JSON.stringify(MapIcons);
+    const vcJson = JSON.stringify(selectedVehicleCategory);
+    const statusJson = JSON.stringify(tripStatus);
 
-    const html = useMemo(() => {
-      const pj = JSON.stringify(pickupPoints);
-      const dj = JSON.stringify(dropPoints);
-      const aj = JSON.stringify(allPoints);
-      const sc = sheetCoverage;
-      const vc = JSON.stringify(selectedVehicleCategory);
-      const vUri = JSON.stringify(vehicleImageUri);
-      const vCount = Math.max(1, vehicleCount); // at least 1, never more than 5
-      const rLoc = JSON.stringify(riderLocation);
-      const mapIconsJson = JSON.stringify(MapIcons);
-
-      return `<!DOCTYPE html>
+    return `<!DOCTYPE html>
 <html>
 <head>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css"/>
   <script src="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js"></script>
   <style>
-    * { margin:0; padding:0; box-sizing:border-box; }
-    html, body { width:100%; height:100%; overflow:hidden; background:#e8eaed; }
-    #map { position:absolute; inset:0; }
+    * { margin:0; padding:0; box-sizing:border-box; -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; }
+    html, body { width:100%; height:100%; overflow:hidden; background:#e8eaed; font-family:system-ui,-apple-system,sans-serif; }
+    #map { position:absolute; inset:0; width:100%; height:100%; }
     .maplibregl-ctrl-bottom-left,.maplibregl-ctrl-bottom-right,
     .maplibregl-ctrl-top-left,.maplibregl-ctrl-top-right { display:none!important; }
     .pin { display:flex; flex-direction:column; align-items:center; pointer-events:none; }
     .pin-label {
       background:#fff; border-radius:4px; padding:2px 6px;
-      box-shadow:0 1px 3px rgba(0,0,0,.22);
+      box-shadow:0 1px 4px rgba(0,0,0,.25);
       font:700 10px/14px sans-serif; color:#1F2937;
       white-space:nowrap; margin-bottom:2px;
+    }
+    .recenter-btn {
+      position: absolute; right: 12px; bottom: 12px; z-index: 10;
+      background: #ffffff; border-radius: 20px; padding: 6px 12px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.3); border: none;
+      font-size: 12px; font-weight: 600; color: #1F2937;
+      display: none; align-items: center; gap: 4px; cursor: pointer;
     }
   </style>
 </head>
 <body>
 <div id="map"></div>
-<script src="https://unpkg.com/olamaps-web-sdk@latest/dist/olamaps-web-sdk.umd.js"></script>
+<button id="recenter-btn" class="recenter-btn" onclick="handleRecenter()">
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#025EE5" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3"/></svg>
+  Recenter
+</button>
+
 <script>
+  var OLA_KEY = "${OLA_MAPS_API_KEY}";
+  var PICKUPS = ${pickupsKey};
+  var DROPS = ${dropsKey};
+  var VC = ${vcJson};
+  var STATUS = ${statusJson};
+  var MAP_ICONS = ${mapIconsJson};
+  var SHEET = ${sheetCoverage};
+
+  var _map = null;
+  var _riderMarker = null;
+  var _riderMarkerInner = null;
+  var _pickupMarkers = [];
+  var _dropMarkers = [];
+  var _currentRiderLngLat = null;
+  var _currentRiderHeading = 0;
+  var _animFrameId = null;
+  var _userInteracted = false;
+  var _allRouteCoords = [];
+  var _latestRiderLoc = null;
+
   function log(m){ try{ window.ReactNativeWebView.postMessage(JSON.stringify({type:'LOG',message:String(m)})); }catch(e){} }
 
-  var PICKUPS = ${pj};
-  var DROPS   = ${dj};
-  var ALL     = ${aj};
-  var SHEET   = ${sc};
-  var VC      = ${vc};
-  var VURI    = ${vUri};
-  var VEHICLE_COUNT = ${vCount};
-  var RIDER_LOC = ${rLoc};
-  var MAP_ICONS = ${mapIconsJson};
+  function getVehicleIconSrc() {
+    var vcLower = (VC || '').toLowerCase();
+    var is2W = vcLower.indexOf('2 wheeler') > -1 || vcLower.indexOf('scooter') > -1 || vcLower.indexOf('bike') > -1 || vcLower.indexOf('two wheeler') > -1;
+    var is3W = vcLower.indexOf('3 wheeler') > -1 || vcLower.indexOf('auto') > -1 || vcLower.indexOf('three wheeler') > -1;
+    if (is2W) return MAP_ICONS.bike;
+    if (is3W) return MAP_ICONS.auto;
+    return MAP_ICONS.truck;
+  }
 
   function makePinEl(name, isPickup){
     var w=document.createElement('div'); w.className='pin';
@@ -111,277 +144,378 @@ export default function RoutePreviewMap({ pickups, drops, sheetCoverage = 0.70, 
     return res;
   }
 
-  async function fetchRoute(){
-    if(ALL.length<2) return null;
-    try{
-      var o=ALL[0], d=ALL[ALL.length-1];
-      var url='https://api.olamaps.io/routing/v1/directions?origin='
-        +o.lat+','+o.lng+'&destination='+d.lat+','+d.lng
-        +'&api_key=${OLA_MAPS_API_KEY}';
-      if(ALL.length>2)
-        url+='&waypoints='+ALL.slice(1,-1).map(function(p){return p.lat+','+p.lng;}).join('|');
-      var r=await fetch(url,{method:'POST',headers:{'X-Request-Id':'zigo-'+Date.now()}});
-      var data=await r.json();
-      if(data.routes&&data.routes.length>0){
-        var route=data.routes[0];
-        var poly=route.overview_polyline||(route.legs&&route.legs[0]&&route.legs[0].polyline);
-        var s=typeof poly==='string'?poly:(poly?poly.points:null);
-        if(s) return decodePolyline(s);
-      }
-    }catch(e){log('route err: '+e.message);}
-    return null;
+  function createOrUpdateRiderMarker(lng, lat, heading) {
+    if (!_map) return;
+    _latestRiderLoc = { lat: lat, lng: lng };
+    var iconSrc = getVehicleIconSrc();
+
+    if (!_riderMarker) {
+      var el = document.createElement('div');
+      el.style.width = '52px';
+      el.style.height = '52px';
+      el.style.pointerEvents = 'none';
+
+      var inner = document.createElement('div');
+      inner.style.width = '100%';
+      inner.style.height = '100%';
+      inner.style.transform = 'rotate(' + (heading || 0) + 'deg)';
+      inner.style.filter = 'drop-shadow(0px 3px 6px rgba(0,0,0,0.4))';
+
+      var img = document.createElement('img');
+      img.src = iconSrc;
+      img.style.width = '100%';
+      img.style.height = '100%';
+      img.style.objectFit = 'contain';
+
+      inner.appendChild(img);
+      el.appendChild(inner);
+
+      _riderMarkerInner = inner;
+      _currentRiderLngLat = [lng, lat];
+      _currentRiderHeading = heading || 0;
+
+      _riderMarker = new maplibregl.Marker({ element: el, anchor: 'center' })
+        .setLngLat([lng, lat])
+        .addTo(_map);
+
+      log('Customer Map: Vehicle marker mounted at ' + lng + ',' + lat);
+    } else {
+      animateRiderMarker(lng, lat, heading, 800);
+    }
   }
 
-  // Store raw coordinate arrays instead of LngLatBounds object
-  var _allCoords = [];  // [[lng,lat], ...]
+  function animateRiderMarker(targetLng, targetLat, targetHeading, durationMs) {
+    if (!_riderMarker || !_currentRiderLngLat) return;
 
-  window._fitRoute = function(){
-    if(!_map){ log('_fitRoute: no map'); return; }
-    if(_allCoords.length === 0){ log('_fitRoute: no coords'); return; }
+    var startLng = _currentRiderLngLat[0];
+    var startLat = _currentRiderLngLat[1];
+    var startHeading = _currentRiderHeading || 0;
+    var endHeading = targetHeading !== undefined && targetHeading !== null ? targetHeading : startHeading;
 
-    var bounds = new maplibregl.LngLatBounds();
-    _allCoords.forEach(function(c){ bounds.extend(c); });
+    var dHeading = (endHeading - startHeading) % 360;
+    if (dHeading > 180) dHeading -= 360;
+    if (dHeading < -180) dHeading += 360;
 
-    var H = window.innerHeight;
-    var maxBottom = H - 120; // Ensure at least 120px of map is always mathematically calculable
-    var bottomPad = Math.min((H * SHEET) + 30, maxBottom); 
-    var topPad = Math.max(90, (H - bottomPad) * 0.2); // 20% of remaining space for top
+    var startTime = performance.now();
+    if (_animFrameId) cancelAnimationFrame(_animFrameId);
 
-    _map.fitBounds(bounds, {
-      padding: {
-        top: topPad,
-        bottom: bottomPad,
-        left: 30,
-        right: 30
-      },
-      duration: 1000,
-      maxZoom: 15
-    });
-  };
+    function step(now) {
+      var elapsed = now - startTime;
+      var progress = Math.min(elapsed / (durationMs || 800), 1);
+      var ease = 1 - Math.pow(1 - progress, 2);
 
-    window.addEventListener('message', function(e) {
-      try {
-        var data = JSON.parse(e.data);
-        if (data.type === 'UPDATE_STATE') {
-          var changed = false;
-          if (data.coverage !== undefined) SHEET = data.coverage;
-          if (data.vehicleCount !== undefined && data.vehicleCount !== VEHICLE_COUNT) {
-            VEHICLE_COUNT = data.vehicleCount;
-            changed = true;
-          }
-          if (data.vehicleCategory !== undefined && data.vehicleCategory !== VC) {
-            VC = data.vehicleCategory;
-            changed = true;
-          }
-          if (data.vehicleImageUri !== undefined && data.vehicleImageUri !== VURI) {
-            VURI = data.vehicleImageUri;
-            changed = true;
-          }
-          if (data.riderLocation !== undefined && JSON.stringify(data.riderLocation) !== JSON.stringify(RIDER_LOC)) {
-            RIDER_LOC = data.riderLocation;
-            changed = true;
-          }
-          if (changed) {
-            window._renderDummies();
-          }
-          window._fitRoute();
-        }
-      } catch (err) {}
-    });
+      var curLng = startLng + (targetLng - startLng) * ease;
+      var curLat = startLat + (targetLat - startLat) * ease;
+      var curHeading = startHeading + dHeading * ease;
 
-    var dummyMarkers = [];
-    window._renderDummies = function() {
-      dummyMarkers.forEach(function(m){ m.remove(); });
-      dummyMarkers = [];
-      if(!VC || PICKUPS.length === 0 || !ALL[0]) return;
+      _currentRiderLngLat = [curLng, curLat];
+      _currentRiderHeading = curHeading;
 
-      var center = ALL[0];
-      var is2W = VC.indexOf('2 Wheeler') > -1;
-      var is3W = VC.indexOf('3 Wheeler') > -1;
-      var isTrk = VC.indexOf('Truck') > -1;
-
-      // Pick the right base64 icon from user's original images
-      var iconSrc = MAP_ICONS.truck;
-      if (is2W) iconSrc = MAP_ICONS.bike;
-      else if (is3W) iconSrc = MAP_ICONS.auto;
-      else iconSrc = MAP_ICONS.truck;
-
-      var vehicles = [];
-
-      if (RIDER_LOC) {
-        // If live tracking rider location is provided, render exactly 1 marker there
-        vehicles.push({ 
-          dx: RIDER_LOC.lng - center.lng, 
-          dy: RIDER_LOC.lat - center.lat, 
-          rot: 0 // We could use heading if available
-        });
-      } else {
-        // Possible positions for dummy markers (up to 5 spread around pickup)
-        var allPositions = [
-          { dx: -0.006, dy:  0.008, rot: 30  },
-          { dx:  0.010, dy:  0.004, rot: 145 },
-          { dx: -0.003, dy: -0.007, rot: 260 },
-          { dx:  0.008, dy: -0.004, rot: 85  },
-          { dx: -0.010, dy:  0.001, rot: 195 },
-        ];
-        // Only show as many markers as real vehicles returned by the API
-        var count = Math.min(VEHICLE_COUNT, allPositions.length);
-        vehicles = allPositions.slice(0, count);
+      _riderMarker.setLngLat([curLng, curLat]);
+      if (_riderMarkerInner) {
+        _riderMarkerInner.style.transform = 'rotate(' + curHeading + 'deg)';
       }
 
-      for(var i=0; i<vehicles.length; i++){
-        var v = vehicles[i];
-
-        // Outer container - MapLibre controls this element's transform
-        var el = document.createElement('div');
-        el.style.width = '64px';
-        el.style.height = '64px';
-        el.style.pointerEvents = 'none';
-
-        // Inner wrapper - we control rotation here since MapLibre won't touch it
-        var inner = document.createElement('div');
-        inner.style.width = '100%';
-        inner.style.height = '100%';
-        inner.style.transform = 'rotate(' + v.rot + 'deg)';
-        inner.style.filter = 'drop-shadow(0px 3px 5px rgba(0,0,0,0.35))';
-
-        var img = document.createElement('img');
-        img.src = iconSrc;
-        img.style.width = '100%';
-        img.style.height = '100%';
-        img.style.objectFit = 'contain';
-
-        inner.appendChild(img);
-        el.appendChild(inner);
-
-        var m = new maplibregl.Marker({element: el})
-                 .setLngLat([center.lng + v.dx, center.lat + v.dy])
-                 .addTo(_map);
-        dummyMarkers.push(m);
+      if (progress < 1) {
+        _animFrameId = requestAnimationFrame(step);
       }
-    };
+    }
 
+    _animFrameId = requestAnimationFrame(step);
+  }
 
-  var retries=0;
-  async function initMap(){
-    if(typeof maplibregl==='undefined'){
-      if(retries++<30){setTimeout(initMap,400);}
-      else{log('MapLibre load failed');}
+  async function fetchAndDrawRoute() {
+    if (!_map) return;
+
+    var isGoingToPickup = STATUS === 'Accepted' || STATUS === 'GoingToPickup' || STATUS === 'SearchingRider';
+    var isAtPickup = STATUS === 'ArrivedAtPickup' || STATUS === 'AtPickup';
+    var isDelivering = STATUS === 'PickedUp' || STATUS === 'Delivering';
+
+    if (isAtPickup) {
+      if (_map.getSource('rt')) {
+        _map.getSource('rt').setData({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [] } });
+      }
+      _allRouteCoords = [];
+      fitMapToPoints();
       return;
     }
-    try{
-      _map=new maplibregl.Map({
-        style:'https://api.olamaps.io/tiles/vector/v1/styles/default-light-standard/style.json?api_key=${OLA_MAPS_API_KEY}',
-        container:'map',
-        center:ALL.length>0?[ALL[0].lng,ALL[0].lat]:[76.7179,30.7046],
-        zoom:12,
-        interactive:true,
-        dragPan:true,
-        touchZoomRotate:true,
-        scrollZoom:true,
-        doubleClickZoom:true,
-        dragRotate:false,
-        touchPitch:false,
+
+    var origin = null;
+    var destination = null;
+
+    if (isGoingToPickup) {
+      if (_latestRiderLoc) origin = _latestRiderLoc;
+      else if (PICKUPS.length > 0) origin = PICKUPS[0];
+      if (PICKUPS.length > 0) destination = PICKUPS[0];
+    } else if (isDelivering) {
+      if (_latestRiderLoc) origin = _latestRiderLoc;
+      else if (PICKUPS.length > 0) origin = PICKUPS[0];
+      if (DROPS.length > 0) destination = DROPS[0];
+    } else {
+      if (PICKUPS.length > 0 && DROPS.length > 0) {
+        origin = PICKUPS[0];
+        destination = DROPS[0];
+      }
+    }
+
+    if (!origin || !destination) return;
+
+    try {
+      var url = 'https://api.olamaps.io/routing/v1/directions?origin='
+        + origin.lat + ',' + origin.lng + '&destination=' + destination.lat + ',' + destination.lng
+        + '&api_key=' + OLA_KEY;
+      var r = await fetch(url, { method: 'POST', headers: { 'X-Request-Id': 'zigo-' + Date.now() } });
+      var data = await r.json();
+
+      if (data.routes && data.routes.length > 0) {
+        var route = data.routes[0];
+        var poly = route.overview_polyline || (route.legs && route.legs[0] && route.legs[0].polyline);
+        var s = typeof poly === 'string' ? poly : (poly ? poly.points : null);
+        if (s) {
+          var coords = decodePolyline(s);
+          _allRouteCoords = coords.slice();
+
+          if (_map.getSource('rt')) {
+            _map.getSource('rt').setData({
+              type: 'Feature',
+              properties: {},
+              geometry: { type: 'LineString', coordinates: coords }
+            });
+          } else {
+            _map.addSource('rt', {
+              type: 'geojson',
+              data: { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } }
+            });
+            _map.addLayer({
+              id: 'rt-line',
+              type: 'line',
+              source: 'rt',
+              layout: { 'line-join': 'round', 'line-cap': 'round' },
+              paint: { 'line-color': '#025EE5', 'line-width': 5, 'line-opacity': 0.85 }
+            });
+          }
+          fitMapToPoints();
+        }
+      }
+    } catch (e) {
+      log('route err: ' + e.message);
+    }
+  }
+
+  function fitMapToPoints() {
+    if (!_map || _userInteracted) return;
+
+    var bounds = new maplibregl.LngLatBounds();
+    var hasPoints = false;
+
+    if (_allRouteCoords.length > 0) {
+      _allRouteCoords.forEach(function(c){ bounds.extend(c); });
+      hasPoints = true;
+    } else {
+      if (_latestRiderLoc) { bounds.extend([_latestRiderLoc.lng, _latestRiderLoc.lat]); hasPoints = true; }
+      PICKUPS.forEach(function(p){ bounds.extend([p.lng, p.lat]); hasPoints = true; });
+      DROPS.forEach(function(d){ bounds.extend([d.lng, d.lat]); hasPoints = true; });
+    }
+
+    if (!hasPoints) return;
+
+    _map.fitBounds(bounds, {
+      padding: { top: 24, bottom: 24, left: 24, right: 24 },
+      duration: 800,
+      maxZoom: 16
+    });
+  }
+
+  function handleRecenter() {
+    _userInteracted = false;
+    document.getElementById('recenter-btn').style.display = 'none';
+    if (_latestRiderLoc && _map) {
+      _map.easeTo({ center: [_latestRiderLoc.lng, _latestRiderLoc.lat], zoom: 15, duration: 800 });
+    } else {
+      fitMapToPoints();
+    }
+  }
+
+  function renderFixedMarkers() {
+    if (!_map) return;
+    _pickupMarkers.forEach(function(m){ m.remove(); });
+    _dropMarkers.forEach(function(m){ m.remove(); });
+    _pickupMarkers = [];
+    _dropMarkers = [];
+
+    PICKUPS.forEach(function(p) {
+      var m = new maplibregl.Marker({ element: makePinEl(p.name, true), anchor: 'bottom' })
+        .setLngLat([p.lng, p.lat]).addTo(_map);
+      _pickupMarkers.push(m);
+    });
+
+    DROPS.forEach(function(d) {
+      var m = new maplibregl.Marker({ element: makePinEl(d.name, false), anchor: 'bottom' })
+        .setLngLat([d.lng, d.lat]).addTo(_map);
+      _dropMarkers.push(m);
+    });
+  }
+
+  function handleIncomingMessage(e) {
+    try {
+      var data = typeof e.data === 'string' ? JSON.parse(e.data) : e.data;
+      if (!data || !data.type) return;
+
+      if (data.type === 'UPDATE_LOCATION' && data.riderLocation) {
+        var r = data.riderLocation;
+        _latestRiderLoc = { lat: r.lat, lng: r.lng };
+        createOrUpdateRiderMarker(r.lng, r.lat, r.headingDegrees || r.heading || 0);
+
+        if (_allRouteCoords.length === 0) {
+          fetchAndDrawRoute();
+        }
+      } else if (data.type === 'UPDATE_STATUS') {
+        if (data.tripStatus && data.tripStatus !== STATUS) {
+          STATUS = data.tripStatus;
+          fetchAndDrawRoute();
+        }
+      }
+    } catch (err) {}
+  }
+
+  window.addEventListener('message', handleIncomingMessage);
+  document.addEventListener('message', handleIncomingMessage);
+
+  var retries = 0;
+  async function initMap() {
+    if (typeof maplibregl === 'undefined') {
+      if (retries++ < 30) { setTimeout(initMap, 400); }
+      else { log('MapLibre load failed'); }
+      return;
+    }
+
+    try {
+      var defaultCenter = [76.7179, 30.7046];
+      if (PICKUPS.length > 0) defaultCenter = [PICKUPS[0].lng, PICKUPS[0].lat];
+
+      _map = new maplibregl.Map({
+        style: 'https://api.olamaps.io/tiles/vector/v1/styles/default-light-standard/style.json?api_key=' + OLA_KEY,
+        container: 'map',
+        center: defaultCenter,
+        zoom: 14,
+        interactive: true,
+        dragPan: true,
+        touchZoomRotate: true,
+        scrollZoom: true,
+        doubleClickZoom: true,
+        dragRotate: false,
+        touchPitch: false,
         transformRequest: function(url, resourceType) {
           if (url.indexOf('api.olamaps.io') > -1) {
             var sep = url.indexOf('?') > -1 ? '&' : '?';
-            return { url: url + sep + 'api_key=${OLA_MAPS_API_KEY}' };
+            return { url: url + sep + 'api_key=' + OLA_KEY };
           }
         }
       });
 
-      _map.on('load',async function(){
-        if(_map.dragPan) _map.dragPan.enable();
-        if(_map.scrollZoom) _map.scrollZoom.enable();
-        if(_map.touchZoomRotate) _map.touchZoomRotate.enable();
-
-        PICKUPS.forEach(function(p){
-          new maplibregl.Marker({element:makePinEl(p.name,true),anchor:'bottom'})
-            .setLngLat([p.lng,p.lat]).addTo(_map);
-          _allCoords.push([p.lng, p.lat]);
-        });
-        DROPS.forEach(function(d){
-          new maplibregl.Marker({element:makePinEl(d.name,false),anchor:'bottom'})
-            .setLngLat([d.lng,d.lat]).addTo(_map);
-          _allCoords.push([d.lng, d.lat]);
-        });
-
-        var coords=await fetchRoute();
-        if(coords&&coords.length>1){
-          coords.forEach(function(c){ _allCoords.push(c); });
-          _map.addSource('rt',{type:'geojson',data:{type:'Feature',properties:{},geometry:{type:'LineString',coordinates:coords}}});
-          _map.addLayer({id:'rt-line',type:'line',source:'rt',
-            layout:{'line-join':'round','line-cap':'round'},
-            paint:{'line-color':'#025EE5','line-width':5,'line-opacity':0.85}});
-        }
-
-        log('coords collected: '+_allCoords.length);
-        window._renderDummies();
-        window._fitRoute();
-        log('map ready');
+      _map.on('dragstart', function() {
+        _userInteracted = true;
+        document.getElementById('recenter-btn').style.display = 'flex';
       });
-    }catch(e){log('init err: '+e.message);}
+
+      _map.on('load', async function() {
+        if (_map.dragPan) _map.dragPan.enable();
+        if (_map.scrollZoom) _map.scrollZoom.enable();
+        if (_map.touchZoomRotate) _map.touchZoomRotate.enable();
+
+        renderFixedMarkers();
+        await fetchAndDrawRoute();
+        fitMapToPoints();
+
+        try {
+          window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'MAP_READY' }));
+        } catch (_) {}
+      });
+    } catch (e) {
+      log('init err: ' + e.message);
+    }
   }
 
-  if(document.readyState==='complete'){initMap();}
-  else{window.addEventListener('load',initMap);}
+  if (document.readyState === 'complete') { initMap(); }
+  else { window.addEventListener('load', initMap); }
 </script>
 </body>
 </html>`;
-    }, [pickupPoints, dropPoints, allPoints, sheetCoverage]);
+  }, [pickupsKey, dropsKey, selectedVehicleCategory, tripStatus, sheetCoverage]);
 
-  // -- Sync sheetCoverage and vehicle changes from parent to WebView --
-  React.useEffect(() => {
-    if (webViewRef.current) {
-      webViewRef.current.postMessage(JSON.stringify({
-        type: 'UPDATE_STATE',
-        coverage: sheetCoverage,
-        vehicleCategory: selectedVehicleCategory,
-        vehicleImageUri: vehicleImageUri,
-        vehicleCount: Math.max(1, vehicleCount),
-        riderLocation: riderLocation,
-      }));
+  // Send rider location updates via postMessage ONLY — does not recreate the html string or reload the WebView
+  useEffect(() => {
+    if (riderLocation && webViewRef.current) {
+      webViewRef.current.postMessage(
+        JSON.stringify({
+          type: 'UPDATE_LOCATION',
+          riderLocation: riderLocation,
+        })
+      );
     }
-  }, [sheetCoverage, selectedVehicleCategory, vehicleImageUri, vehicleCount, riderLocation]);
+  }, [riderLocation]);
 
-    const onMessage = (event: any) => {
-      try {
-        const d = JSON.parse(event.nativeEvent.data);
-        if (d.type === 'LOG') console.log('[RouteMap]', d.message);
-      } catch (_) {}
-    };
+  // Send status changes
+  useEffect(() => {
+    if (webViewRef.current) {
+      webViewRef.current.postMessage(
+        JSON.stringify({
+          type: 'UPDATE_STATUS',
+          tripStatus: tripStatus,
+        })
+      );
+    }
+  }, [tripStatus]);
 
-    return (
-      <View style={styles.container} pointerEvents="auto">
-        <WebView
-          ref={webViewRef}
-          source={{ html, baseUrl: 'https://api.olamaps.io' }}
-          onMessage={onMessage}
-          javaScriptEnabled={true}
-          domStorageEnabled={true}
-          style={styles.map}
-          mixedContentMode="always"
-          originWhitelist={['*']}
-          userAgent="Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Mobile Safari/537.36"
-          startInLoadingState={true}
-          scrollEnabled={Platform.OS === 'android'}
-          nestedScrollEnabled={false}
-          overScrollMode="never"
-          scalesPageToFit={false}
-          androidLayerType="hardware"
-          renderLoading={() => (
-            <View style={styles.loading}>
-              <ActivityIndicator color="#025EE5" size="large" />
-            </View>
-          )}
-        />
-      </View>
-    );
+  const onMessage = (event: any) => {
+    try {
+      const d = JSON.parse(event.nativeEvent.data);
+      if (d.type === 'MAP_READY') {
+        if (riderLocation && webViewRef.current) {
+          webViewRef.current.postMessage(
+            JSON.stringify({
+              type: 'UPDATE_LOCATION',
+              riderLocation: riderLocation,
+            })
+          );
+        }
+      } else if (d.type === 'LOG') {
+        console.log('[RoutePreviewMap]', d.message);
+      }
+    } catch (_) {}
+  };
+
+  return (
+    <View style={styles.container} pointerEvents="auto">
+      <WebView
+        ref={webViewRef}
+        source={{ html, baseUrl: 'https://api.olamaps.io' }}
+        onMessage={onMessage}
+        javaScriptEnabled={true}
+        domStorageEnabled={true}
+        style={styles.map}
+        mixedContentMode="always"
+        originWhitelist={['*']}
+        userAgent="Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Mobile Safari/537.36"
+        startInLoadingState={true}
+        scrollEnabled={Platform.OS === 'android'}
+        nestedScrollEnabled={false}
+        overScrollMode="never"
+        scalesPageToFit={false}
+        androidLayerType="hardware"
+        renderLoading={() => (
+          <View style={styles.loading}>
+            <ActivityIndicator color="#025EE5" size="large" />
+          </View>
+        )}
+      />
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#e8eaed', overflow: 'hidden' },
-  map:       { flex: 1 },
+  map: { flex: 1 },
   loading: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: '#f3f4f6',

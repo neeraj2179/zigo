@@ -32,37 +32,44 @@ export default function DefaultGoodsSummary({ vehicleName, onToggleRestricted, o
 
     return (
         <View style={styles.container}>
-            <View style={styles.headerRow}>
-                <View>
-                    <Text style={styles.label}>Goods Description</Text>
-                    <Text style={styles.title}>{selectedGoodsTypeName || 'General Goods'}</Text>
+            <View style={styles.content}>
+                <View style={styles.headerRow}>
+                    <View style={styles.iconAndTitleRow}>
+                        <Ionicons name="cube-outline" size={20} color="#4B5563" />
+                        <Text style={styles.title}>{selectedGoodsTypeName || 'General Goods'}</Text>
+                    </View>
+                    <TouchableOpacity 
+                        style={styles.changeBtn}
+                        onPress={onChange}
+                    >
+                        <Text style={styles.changeBtnText}>Change</Text>
+                    </TouchableOpacity>
                 </View>
-                <TouchableOpacity 
-                    style={styles.changeBtn}
-                    onPress={onChange}
-                >
-                    <Text style={styles.changeBtnText}>Change</Text>
-                </TouchableOpacity>
+
+                <View style={styles.statsRow}>
+                    <Text style={styles.statText}>{goodsWeight ? `${goodsWeight} Kg` : details.weight}</Text>
+                    <View style={styles.dot} />
+                    <Text style={styles.statText}>{goodsPackages ? `${goodsPackages.padStart(2, '0')} Package` : details.packages}</Text>
+                    <View style={styles.dot} />
+                    <Text style={styles.statText}>{goodsWorth ? `₹${goodsWorth}` : details.value}</Text>
+                </View>
             </View>
 
-            <View style={styles.statsRow}>
-                <Text style={styles.statText}>{goodsWeight ? `${goodsWeight} Kg` : details.weight}</Text>
-                <View style={styles.dot} />
-                <Text style={styles.statText}>{goodsPackages ? `${goodsPackages.padStart(2, '0')} Package` : details.packages}</Text>
-                <View style={styles.dot} />
-                <Text style={styles.statText}>{goodsWorth ? `₹${goodsWorth}` : details.value}</Text>
-            </View>
-
-            <View style={styles.footer}>
+            <TouchableOpacity style={styles.footer} onPress={onToggleRestricted} activeOpacity={0.8}>
                 <View style={styles.restrictedBadge}>
-                    <Ionicons name="warning-outline" size={12} color="#EF4444" />
-                    <Text style={styles.restrictedText}>Restricted Items</Text>
+                    <View style={styles.iconBoxWarning}>
+                        <Ionicons name="cube" size={16} color="#D97706" />
+                        <View style={styles.iconBoxNoEntry}>
+                            <Ionicons name="ban" size={12} color="#DC2626" />
+                        </View>
+                    </View>
+                    <Text style={styles.restrictedText}>Do not send restricted items</Text>
                 </View>
-                <TouchableOpacity style={styles.viewBtn} onPress={onToggleRestricted}>
-                    <Text style={styles.viewBtnText}>View</Text>
+                <View style={styles.viewBtn}>
+                    <Text style={styles.viewBtnText}>View List</Text>
                     <Ionicons name="chevron-forward" size={14} color={Colors.primary} />
-                </TouchableOpacity>
-            </View>
+                </View>
+            </TouchableOpacity>
         </View>
     );
 }
@@ -70,82 +77,92 @@ export default function DefaultGoodsSummary({ vehicleName, onToggleRestricted, o
 const styles = StyleSheet.create({
     container: {
         backgroundColor: '#fff',
-        borderRadius: 20,
-        padding: 12,
-        paddingBottom: 8,
+        borderRadius: 12,
         marginVertical: 4,
-        borderWidth: 1.5,
-        borderColor: '#F3F4F6',
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.05,
-        shadowRadius: 5,
-        elevation: 2,
+        borderWidth: 1,
+        borderColor: '#E5E7EB',
+        overflow: 'hidden',
+    },
+    content: {
+        padding: 16,
     },
     headerRow: {
         flexDirection: 'row',
         justifyContent: 'space-between',
-        alignItems: 'flex-start',
+        alignItems: 'center',
     },
-    label: {
-        fontSize: 10,
-        fontWeight: '800',
-        color: '#9CA3AF',
-        textTransform: 'uppercase',
-        letterSpacing: 0.5,
+    iconAndTitleRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
     },
     title: {
         fontSize: 16,
         fontWeight: '700',
         color: '#1F2937',
-        marginTop: 2,
     },
     changeBtn: {
-        backgroundColor: '#F3F4F6',
-        paddingHorizontal: 12,
-        paddingVertical: 6,
-        borderRadius: 8,
+        paddingHorizontal: 8,
+        paddingVertical: 4,
     },
     changeBtnText: {
-        fontSize: 12,
-        fontWeight: '700',
+        fontSize: 14,
+        fontWeight: '800',
         color: Colors.primary,
     },
     statsRow: {
         flexDirection: 'row',
         alignItems: 'center',
-        marginTop: 8,
-        paddingBottom: 12,
-        borderBottomWidth: 1,
-        borderBottomColor: '#F3F4F6',
+        marginTop: 6,
+        marginLeft: 28,
     },
     statText: {
         fontSize: 14,
-        fontWeight: '600',
-        color: '#4B5563',
+        fontWeight: '500',
+        color: '#6B7280',
     },
     dot: {
         width: 4,
         height: 4,
         borderRadius: 2,
-        backgroundColor: '#D1D5DB',
-        marginHorizontal: 8,
+        backgroundColor: '#9CA3AF',
+        marginHorizontal: 6,
     },
     footer: {
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'center',
-        marginTop: 6,
+        backgroundColor: '#FEF3C7',
+        paddingHorizontal: 16,
+        paddingVertical: 12,
+        borderTopWidth: 1,
+        borderTopStyle: 'dashed',
+        borderTopColor: '#FDE68A',
     },
     restrictedBadge: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 4,
+        gap: 8,
+    },
+    iconBoxWarning: {
+        position: 'relative',
+        width: 20,
+        height: 20,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    iconBoxNoEntry: {
+        position: 'absolute',
+        bottom: -2,
+        right: -4,
+        backgroundColor: '#FEF3C7',
+        borderRadius: 8,
+        padding: 1,
     },
     restrictedText: {
-        fontSize: 11,
+        fontSize: 14,
         fontWeight: '700',
-        color: '#EF4444',
+        color: '#111827',
     },
     viewBtn: {
         flexDirection: 'row',
@@ -153,8 +170,8 @@ const styles = StyleSheet.create({
         gap: 2,
     },
     viewBtnText: {
-        fontSize: 11,
-        fontWeight: '700',
+        fontSize: 13,
+        fontWeight: '800',
         color: Colors.primary,
     },
 });

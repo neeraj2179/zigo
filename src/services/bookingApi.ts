@@ -64,6 +64,15 @@ export interface Booking {
     pickup?: LocationPoint;
     pickups?: LocationPoint[];
     drops: LocationPoint[];
+    fareLines?: PriceLine[];
+}
+
+/** Response shape from GET /api/booking/active */
+export interface ActiveBookingResponse {
+    hasActive: boolean;
+    resumeScreen: 'Home' | 'SearchingRider' | 'Tracking' | 'Payment';
+    paymentSecondsRemaining?: number;
+    booking: Booking | null;
 }
 
 export interface GoodsPackage {
@@ -95,6 +104,8 @@ export interface CreateBookingPayload {
     paymentMethod: number; // 1=Cash, 2=Upi, 3=Card
     goods?: GoodsItemPayload[]; // detailed goods info
 }
+
+let cachedRestrictedItems: any[] | null = null;
 
 export const bookingApi = {
     getVehicleCategories: (clusterId: string) =>
@@ -142,8 +153,31 @@ export const bookingApi = {
             body: { reason }
         }),
 
+    getRestrictedItems: async () => {
+        if (cachedRestrictedItems) return cachedRestrictedItems;
+        try {
+            const res = await apiRequest<any[]>('/admin/restricted-items/list?activeOnly=true', { method: 'GET' });
+            cachedRestrictedItems = res;
+            return res;
+        } catch (error) {
+            console.error('Failed to fetch restricted items:', error);
+            return [];
+        }
+    },
+
     getRecentLocations: (limit: number = 10) =>
         apiRequest<any[]>(`/booking/recent-locations?limit=${limit}`, {
             method: 'GET'
+        }),
+
+    /**
+     * Checks if the authenticated customer has an active booking.
+     * Called on cold start and app resume from background.
+     * Returns 200 even when there is no active booking (hasActive: false).
+     */
+    getActiveBooking: () =>
+        apiRequest<ActiveBookingResponse>('/booking/active', {
+            method: 'GET',
+            silent: true,
         }),
 };

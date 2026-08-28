@@ -49,19 +49,62 @@ const STATUS_ICONS: Record<string, string> = {
 export default function BookingTrackingScreen() {
     const router = useRouter();
     const { t } = useTranslation();
-    const params = useLocalSearchParams<{ bookingId: string; bookingCode: string }>();
+    const params = useLocalSearchParams<{ bookingId: string; bookingCode: string; booking?: string }>();
     const bookingId = params.bookingId;
     const bookingCode = params.bookingCode;
     const { resetBooking } = useBookingStore();
 
-    const [booking, setBooking] = useState<Booking | null>(null);
-    const [loading, setLoading] = useState(true);
+    const initialBooking = params.booking ? JSON.parse(params.booking) as Booking : null;
+    const [booking, setBooking] = useState<Booking | null>(initialBooking);
+    const [loading, setLoading] = useState(!initialBooking);
     const [riderLocation, setRiderLocation] = useState<RiderLocation | null>(null);
     const [isCancelling, setIsCancelling] = useState(false);
     const [showCancelModal, setShowCancelModal] = useState(false);
     const [cancelReason, setCancelReason] = useState('');
+    const [secondsSinceLastUpdate, setSecondsSinceLastUpdate] = useState<number | null>(null);
+    
     const pollingRef = useRef<ReturnType<typeof setInterval> | null>(null);
     const isTrackingConnected = useRef(false);
+    const lastUpdateTimestampRef = useRef<number | null>(null);
+
+    // Stale location timer
+    useEffect(() => {
+        const interval = setInterval(() => {
+            if (lastUpdateTimestampRef.current) {
+                const diffSec = Math.floor((Date.now() - lastUpdateTimestampRef.current) / 1000);
+                setSecondsSinceLastUpdate(diffSec);
+            }
+        }, 1000);
+        return () => clearInterval(interval);
+    }, []);
+
+    // Connect to SignalR for live tracking
+    const connectTracking = useCallback(async () => {
+        if (!bookingId || isTrackingConnected.current) return;
+        isTrackingConnected.current = true;
+        console.log('[BookingTracking] 🔌 Connecting tracking for booking:', bookingId);
+        try {
+            // 1. Try to get last known location first
+            const lastLoc = await trackingApi.getLastLocation(bookingId);
+            if (lastLoc) {
+                console.log('[BookingTracking] 📍 Set initial location from lastLoc:', lastLoc);
+                setRiderLocation(lastLoc);
+                lastUpdateTimestampRef.current = Date.now();
+                setSecondsSinceLastUpdate(0);
+            }
+
+            // 2. Subscribe to live SignalR updates
+            await trackingApi.subscribe(bookingId, (loc) => {
+                console.log('[BookingTracking] 📍 Live location update received:', loc);
+                setRiderLocation(loc);
+                lastUpdateTimestampRef.current = Date.now();
+                setSecondsSinceLastUpdate(0);
+            });
+        } catch (error) {
+            console.error('[BookingTracking] ❌ Tracking connection error:', error);
+            isTrackingConnected.current = false;
+        }
+    }, [bookingId]);
 
     // Fetch booking details
     const fetchBooking = useCallback(async () => {
@@ -90,7 +133,7 @@ export default function BookingTrackingScreen() {
             console.error('[BookingTracking] Error fetching booking:', error);
             setLoading(false);
         }
-    }, [bookingId]);
+    }, [bookingId, connectTracking]);
 
     // Start polling
     useEffect(() => {
@@ -101,27 +144,6 @@ export default function BookingTrackingScreen() {
             trackingApi.disconnect();
         };
     }, [fetchBooking]);
-
-    // Connect to SignalR for live tracking
-    const connectTracking = async () => {
-        if (!bookingId || isTrackingConnected.current) return;
-        isTrackingConnected.current = true;
-        try {
-            // Try to get last known location first
-            try {
-                const lastLoc = await trackingApi.getLastLocation(bookingId);
-                if (lastLoc) setRiderLocation(lastLoc);
-            } catch { /* No last location available */ }
-
-            // Subscribe to live updates
-            await trackingApi.subscribe(bookingId, (loc) => {
-                setRiderLocation(loc);
-            });
-        } catch (error) {
-            console.error('[BookingTracking] Tracking error:', error);
-            isTrackingConnected.current = false;
-        }
-    };
 
     // Cancel booking
     const handleCancel = async () => {
@@ -183,7 +205,7 @@ export default function BookingTrackingScreen() {
             {/* Header */}
             <View style={styles.header}>
                 <Text style={styles.headerTitle}>
-                    {isTerminal ? (isCompleted ? '🎉 Delivered!' : 'Booking Cancelled') : 'Tracking Booking'}
+                    {isTerminal ? (isCompleted ? 'Delivered!' : 'Booking Cancelled') : 'Tracking Booking'}
                 </Text>
                 <Text style={styles.bookingCode}>#{bookingCode || booking?.bookingCode}</Text>
             </View>
@@ -193,137 +215,207 @@ export default function BookingTrackingScreen() {
                 <RoutePreviewMap
                     pickups={mapPickups}
                     drops={mapDrops}
-                    riderLocation={riderLocation ? { lat: riderLocation.latitude, lng: riderLocation.longitude } : null}
-                    sheetCoverage={0.5}
+                    riderLocation={riderLocation ? { lat: riderLocation.latitude, lng: riderLocation.longitude, headingDegrees: riderLocation.headingDegrees } : null}
+                    sheetCoverage={0}
+                    tripStatus={booking?.status || 'Accepted'}
+                    selectedVehicleCategory={(booking as any)?.vehicleTypeName || (booking as any)?.categoryName || ''}
                 />
             </View>
 
             <ScrollView style={styles.content} contentContainerStyle={styles.scrollContent}>
-                {/* Status Progress */}
-                <View style={styles.statusContainer}>
-                <View style={styles.statusTimeline}>
-                    {STATUS_FLOW.map((status, index) => {
-                        const isReached = index <= currentStatusIndex;
-                        const isCurrent = index === currentStatusIndex;
-                        const isLast = index === STATUS_FLOW.length - 1;
-
-                        return (
-                            <View key={status} style={styles.statusStep}>
-                                <View style={styles.statusDotRow}>
-                                    <View style={[
-                                        styles.statusDot,
-                                        isReached && styles.statusDotReached,
-                                        isCurrent && styles.statusDotCurrent,
-                                        isCancelled && isCurrent && styles.statusDotCancelled,
-                                    ]}>
-                                        {isReached && (
-                                            <Ionicons
-                                                name={(isCancelled && isCurrent ? 'close' : 'checkmark') as any}
-                                                size={14}
-                                                color="#fff"
-                                            />
-                                        )}
-                                    </View>
-                                    {!isLast && (
-                                        <View style={[
-                                            styles.statusLine,
-                                            isReached && index < currentStatusIndex && styles.statusLineReached,
-                                        ]} />
-                                    )}
-                                </View>
-                                <Text style={[
-                                    styles.statusLabel,
-                                    isReached && styles.statusLabelReached,
-                                    isCurrent && styles.statusLabelCurrent,
-                                ]} numberOfLines={2}>
-                                    {STATUS_LABELS[status]}
+                {/* Live ETA / Tracking Status Banner */}
+                {!isTerminal && (currentStatus === 'Accepted' || currentStatus === 'ArrivedAtPickup' || currentStatus === 'PickedUp') && (
+                    <View style={styles.liveBanner}>
+                        <View style={styles.liveBannerLeft}>
+                            <View style={styles.livePulseDot} />
+                            <View>
+                                <Text style={styles.liveBannerTitle}>
+                                    {currentStatus === 'Accepted' && (riderLocation?.etaMinutes ? `Rider arriving in ~${Math.round(riderLocation.etaMinutes)} mins` : 'Rider is on the way to pickup')}
+                                    {currentStatus === 'ArrivedAtPickup' && 'Rider has arrived at pickup'}
+                                    {currentStatus === 'PickedUp' && (riderLocation?.etaMinutes ? `Delivering in ~${Math.round(riderLocation.etaMinutes)} mins` : 'Rider is on the way to delivery')}
+                                </Text>
+                                <Text style={styles.liveBannerSub}>
+                                    {secondsSinceLastUpdate !== null
+                                        ? (secondsSinceLastUpdate < 10 ? 'Live GPS • Updated just now' : `Live GPS • Updated ${secondsSinceLastUpdate}s ago`)
+                                        : 'Connecting to rider GPS...'}
                                 </Text>
                             </View>
-                        );
-                    })}
-                </View>
+                        </View>
+                    </View>
+                )}
 
-                {/* Current status description */}
-                <View style={[styles.statusCard, isCancelled && styles.statusCardCancelled]}>
-                    <Ionicons
-                        name={(STATUS_ICONS[currentStatus] || 'ellipse') as any}
-                        size={28}
-                        color={isCancelled ? '#EF4444' : Colors.primary}
-                    />
-                    <View style={styles.statusCardText}>
-                        <Text style={[styles.statusCardTitle, isCancelled && { color: '#EF4444' }]}>
-                            {STATUS_LABELS[currentStatus] || currentStatus}
-                        </Text>
-                        {currentStatus === 'SearchingRider' && (
-                            <Text style={styles.statusCardSub}>Looking for nearby riders...</Text>
-                        )}
-                        {riderLocation?.etaMinutes && !isTerminal && (
-                            <Text style={styles.statusCardSub}>
-                                ETA: {Math.round(riderLocation.etaMinutes)} mins
+                {/* Status Progress */}
+                <View style={styles.statusContainer}>
+                    <View style={styles.statusTimeline}>
+                        {STATUS_FLOW.map((status, index) => {
+                            const isReached = index <= currentStatusIndex;
+                            const isCurrent = index === currentStatusIndex;
+                            const isLast = index === STATUS_FLOW.length - 1;
+
+                            return (
+                                <View key={status} style={styles.statusStep}>
+                                    <View style={styles.statusDotRow}>
+                                        <View style={[
+                                            styles.statusDot,
+                                            isReached && styles.statusDotReached,
+                                            isCurrent && styles.statusDotCurrent,
+                                            isCancelled && isCurrent && styles.statusDotCancelled,
+                                        ]}>
+                                            {isReached && (
+                                                <Ionicons
+                                                    name={(isCancelled && isCurrent ? 'close' : 'checkmark') as any}
+                                                    size={14}
+                                                    color="#fff"
+                                                />
+                                            )}
+                                        </View>
+                                        {!isLast && (
+                                            <View style={[
+                                                styles.statusLine,
+                                                isReached && index < currentStatusIndex && styles.statusLineReached,
+                                            ]} />
+                                        )}
+                                    </View>
+                                    <Text style={[
+                                        styles.statusLabel,
+                                        isReached && styles.statusLabelReached,
+                                        isCurrent && styles.statusLabelCurrent,
+                                    ]} numberOfLines={2}>
+                                        {STATUS_LABELS[status]}
+                                    </Text>
+                                </View>
+                            );
+                        })}
+                    </View>
+
+                    {/* Current status description */}
+                    <View style={[styles.statusCard, isCancelled && styles.statusCardCancelled]}>
+                        <Ionicons
+                            name={(STATUS_ICONS[currentStatus] || 'ellipse') as any}
+                            size={28}
+                            color={isCancelled ? '#EF4444' : Colors.primary}
+                        />
+                        <View style={styles.statusCardText}>
+                            <Text style={[styles.statusCardTitle, isCancelled && { color: '#EF4444' }]}>
+                                {STATUS_LABELS[currentStatus] || currentStatus}
                             </Text>
-                        )}
-                        {booking?.cancellationReason && (
-                            <Text style={styles.statusCardSub}>Reason: {booking.cancellationReason}</Text>
-                        )}
-                    </View>
-                </View>
-            </View>
-
-            {/* Rider Info Card */}
-            {booking?.riderName && (
-                <View style={styles.riderCard}>
-                    <View style={styles.riderAvatar}>
-                        <Ionicons name="person" size={24} color="#fff" />
-                    </View>
-                    <View style={styles.riderInfo}>
-                        <Text style={styles.riderName}>{booking.riderName}</Text>
-                        <Text style={styles.riderPhone}>{booking.riderPhone || 'No phone'}</Text>
-                    </View>
-                    {booking.riderPhone && (
-                        <TouchableOpacity style={styles.callBtn} onPress={handleCallRider}>
-                            <Ionicons name="call" size={20} color="#fff" />
-                        </TouchableOpacity>
-                    )}
-                </View>
-            )}
-
-            {/* Live Location Info */}
-            {riderLocation && !isTerminal && (
-                <View style={styles.locationCard}>
-                    <Ionicons name="navigate" size={20} color={Colors.primary} />
-                    <View style={styles.locationInfo}>
-                        <Text style={styles.locationTitle}>Rider's Live Location</Text>
-                        <Text style={styles.locationCoords}>
-                            {riderLocation.latitude.toFixed(4)}, {riderLocation.longitude.toFixed(4)}
-                            {riderLocation.etaMinutes ? ` • ETA ${Math.round(riderLocation.etaMinutes)} min` : ''}
-                        </Text>
-                    </View>
-                </View>
-            )}
-
-            {/* Fare Summary */}
-            {booking && (
-                <View style={styles.fareCard}>
-                    <View style={styles.fareRow}>
-                        <Text style={styles.fareLabel}>Estimated Fare</Text>
-                        <Text style={styles.fareValue}>₹{Math.round(booking.estimatedFare || 0)}</Text>
-                    </View>
-                    {booking.acceptedAt && (
-                        <View style={styles.fareRow}>
-                            <Text style={styles.fareLabel}>Accepted at</Text>
-                            <Text style={styles.fareTimestamp}>{new Date(booking.acceptedAt).toLocaleTimeString()}</Text>
+                            {currentStatus === 'SearchingRider' && (
+                                <Text style={styles.statusCardSub}>Looking for nearby riders...</Text>
+                            )}
+                            {currentStatus === 'Accepted' && (
+                                <Text style={styles.statusCardSub}>Rider accepted your booking and is heading to pickup</Text>
+                            )}
+                            {currentStatus === 'ArrivedAtPickup' && (
+                                <Text style={styles.statusCardSub}>Rider reached pickup. Loading goods...</Text>
+                            )}
+                            {currentStatus === 'PickedUp' && (
+                                <Text style={styles.statusCardSub}>Goods are in transit to drop-off location</Text>
+                            )}
+                            {currentStatus === 'Completed' && (
+                                <Text style={styles.statusCardSub}>Your delivery has been completed</Text>
+                            )}
+                            {currentStatus === 'Cancelled' && (
+                                <Text style={styles.statusCardSub}>This booking was cancelled</Text>
+                            )}
                         </View>
-                    )}
-                    {booking.completedAt && (
-                        <View style={styles.fareRow}>
-                            <Text style={styles.fareLabel}>Completed at</Text>
-                            <Text style={styles.fareTimestamp}>{new Date(booking.completedAt).toLocaleTimeString()}</Text>
-                        </View>
-                    )}
+                    </View>
                 </View>
-            )}
-            
-            <View style={{ height: 100 }} />
+
+                {/* Rider Info Card */}
+                {booking?.riderName && !isCancelled && (
+                    <View style={styles.riderCard}>
+                        <View style={styles.riderAvatar}>
+                            <Ionicons name="person" size={24} color="#fff" />
+                        </View>
+                        <View style={styles.riderInfo}>
+                            <Text style={styles.riderName}>{booking.riderName}</Text>
+                            <Text style={styles.riderSubtitle}>Assigned Rider</Text>
+                        </View>
+                        {booking.riderPhone && (
+                            <TouchableOpacity style={styles.callBtn} onPress={handleCallRider}>
+                                <Ionicons name="call" size={20} color="#fff" />
+                            </TouchableOpacity>
+                        )}
+                    </View>
+                )}
+
+                {/* Pickup Detail Card */}
+                {booking?.pickup && (
+                    <View style={styles.locationDetailCard}>
+                        <View style={styles.locationDetailHeader}>
+                            <View style={[styles.locationIndicator, { backgroundColor: Colors.primary }]} />
+                            <Text style={styles.locationDetailType}>PICKUP</Text>
+                        </View>
+                        <Text style={styles.locationDetailAddress}>{booking.pickup.addressLine || 'Pickup location'}</Text>
+                    </View>
+                )}
+
+                {/* Drop Detail Cards */}
+                {booking?.drops && booking.drops.length > 0 && (
+                    <View style={styles.dropsContainer}>
+                        {booking.drops.map((drop, index) => (
+                            <View key={index} style={styles.dropDetailCard}>
+                                <View style={styles.locationDetailHeader}>
+                                    <View style={[styles.locationIndicator, { backgroundColor: '#EF4444' }]} />
+                                    <Text style={[styles.locationDetailType, { color: '#EF4444' }]}>
+                                        DROP {booking.drops.length > 1 ? index + 1 : ''}
+                                    </Text>
+                                </View>
+                                <Text style={styles.locationDetailAddress}>
+                                    {drop.addressLine || `Drop-off ${index + 1}`}
+                                </Text>
+                                {(drop.receiverName || drop.receiverPhone) && (
+                                    <View style={styles.receiverRow}>
+                                        <View style={styles.receiverInfo}>
+                                            <View style={styles.receiverAvatarSmall}>
+                                                <Ionicons name="person" size={14} color={Colors.primary} />
+                                            </View>
+                                            <View>
+                                                <Text style={styles.receiverName}>{drop.receiverName || 'Receiver'}</Text>
+                                                {drop.receiverPhone && (
+                                                    <Text style={styles.receiverPhone}>{drop.receiverPhone}</Text>
+                                                )}
+                                            </View>
+                                        </View>
+                                        {drop.receiverPhone && (
+                                            <TouchableOpacity
+                                                style={styles.callReceiverBtn}
+                                                onPress={() => Linking.openURL(`tel:${drop.receiverPhone}`)}
+                                            >
+                                                <Ionicons name="call" size={14} color="#fff" />
+                                            </TouchableOpacity>
+                                        )}
+                                    </View>
+                                )}
+                            </View>
+                        ))}
+                    </View>
+                )}
+
+                {/* Fare Summary */}
+                {booking && (
+                    <View style={styles.fareCard}>
+                        <View style={styles.fareRow}>
+                            <Text style={styles.fareLabel}>Total Fare</Text>
+                            <Text style={styles.fareValue}>₹{Math.round(booking.estimatedFare || 0)}</Text>
+                        </View>
+                        
+                        {booking.fareLines && booking.fareLines.length > 0 && (
+                            <View style={styles.receiptContainer}>
+                                <View style={styles.receiptDivider} />
+                                {booking.fareLines.map((line, i) => (
+                                    <View key={i} style={styles.receiptRow}>
+                                        <Text style={styles.receiptLabel}>{line.label}</Text>
+                                        <Text style={styles.receiptAmount}>₹{Math.round(line.amount)}</Text>
+                                    </View>
+                                ))}
+                                <View style={styles.receiptDivider} />
+                            </View>
+                        )}
+                    </View>
+                )}
+                
+                <View style={{ height: 100 }} />
             </ScrollView>
 
             {/* Bottom Actions */}
@@ -358,21 +450,23 @@ export default function BookingTrackingScreen() {
                             value={cancelReason}
                             onChangeText={setCancelReason}
                         />
-                        <View style={styles.modalActions}>
+                        <View style={styles.modalButtons}>
                             <TouchableOpacity
-                                style={styles.modalKeepBtn}
+                                style={styles.modalCancelBtn}
                                 onPress={() => setShowCancelModal(false)}
                             >
-                                <Text style={styles.modalKeepText}>Keep Booking</Text>
+                                <Text style={styles.modalCancelText}>Keep Booking</Text>
                             </TouchableOpacity>
                             <TouchableOpacity
-                                style={[styles.modalCancelBtn, isCancelling && { opacity: 0.6 }]}
+                                style={[styles.modalConfirmBtn, isCancelling && { opacity: 0.7 }]}
                                 onPress={handleCancel}
                                 disabled={isCancelling}
                             >
-                                <Text style={styles.modalCancelText}>
-                                    {isCancelling ? 'Cancelling...' : 'Yes, Cancel'}
-                                </Text>
+                                {isCancelling ? (
+                                    <ActivityIndicator size="small" color="#fff" />
+                                ) : (
+                                    <Text style={styles.modalConfirmText}>Confirm Cancel</Text>
+                                )}
                             </TouchableOpacity>
                         </View>
                     </View>
@@ -383,373 +477,97 @@ export default function BookingTrackingScreen() {
 }
 
 const styles = StyleSheet.create({
-    container: {
-        flex: 1,
-        backgroundColor: '#F8F9FA',
-    },
-    loadingContainer: {
-        flex: 1,
-        justifyContent: 'center',
-        alignItems: 'center',
-        backgroundColor: '#F8F9FA',
-    },
-    loadingText: {
-        marginTop: 12,
-        fontSize: 16,
-        color: '#6B7280',
-        fontWeight: '600',
-    },
-    
-    mapArea: {
-        height: '35%',
-        width: '100%',
-        backgroundColor: '#E5E7EB',
-    },
-    content: {
-        flex: 1,
-    },
-    scrollContent: {
-        paddingBottom: 20,
-    },
-
-    // Header
+    container: { flex: 1, backgroundColor: '#F9FAFB' },
+    loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+    loadingText: { marginTop: 12, fontSize: 14, color: '#6B7280' },
     header: {
-        paddingHorizontal: 20,
-        paddingTop: 10,
-        paddingBottom: 16,
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        paddingHorizontal: 16,
+        paddingVertical: 12,
         backgroundColor: '#fff',
         borderBottomWidth: 1,
-        borderBottomColor: '#F3F4F6',
+        borderBottomColor: '#E5E7EB',
     },
-    headerTitle: {
-        fontSize: 22,
-        fontWeight: '900',
-        color: '#111827',
-    },
-    bookingCode: {
-        fontSize: 14,
-        fontWeight: '600',
-        color: Colors.primary,
-        marginTop: 4,
-    },
-
-    // Status Timeline
-    statusContainer: {
-        paddingHorizontal: 20,
-        paddingVertical: 20,
-    },
-    statusTimeline: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        marginBottom: 20,
-    },
-    statusStep: {
-        alignItems: 'center',
-        flex: 1,
-    },
-    statusDotRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        width: '100%',
-        justifyContent: 'center',
-    },
-    statusDot: {
-        width: 28,
-        height: 28,
-        borderRadius: 14,
-        backgroundColor: '#E5E7EB',
-        alignItems: 'center',
-        justifyContent: 'center',
-        zIndex: 1,
-    },
-    statusDotReached: {
-        backgroundColor: Colors.primary,
-    },
-    statusDotCurrent: {
-        borderWidth: 3,
-        borderColor: '#93C5FD',
-    },
-    statusDotCancelled: {
-        backgroundColor: '#EF4444',
-        borderColor: '#FCA5A5',
-    },
-    statusLine: {
-        position: 'absolute',
-        height: 3,
-        backgroundColor: '#E5E7EB',
-        left: '50%',
-        right: '-50%',
-        top: 12.5,
-        zIndex: 0,
-    },
-    statusLineReached: {
-        backgroundColor: Colors.primary,
-    },
-    statusLabel: {
-        fontSize: 9,
-        fontWeight: '600',
-        color: '#9CA3AF',
-        textAlign: 'center',
-        marginTop: 6,
-        width: 60,
-    },
-    statusLabelReached: {
-        color: '#6B7280',
-    },
-    statusLabelCurrent: {
-        color: Colors.primary,
-        fontWeight: '800',
-    },
-
-    // Status Card
-    statusCard: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: '#fff',
-        borderRadius: 16,
-        padding: 16,
-        gap: 12,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.05,
-        shadowRadius: 10,
-        elevation: 3,
-    },
-    statusCardCancelled: {
-        backgroundColor: '#FEF2F2',
+    headerTitle: { fontSize: 18, fontWeight: '700', color: '#111827' },
+    bookingCode: { fontSize: 13, fontWeight: '600', color: Colors.primary },
+    mapArea: { height: 280, width: '100%' },
+    content: { flex: 1 },
+    scrollContent: { padding: 16, gap: 12 },
+    liveBanner: {
+        backgroundColor: '#EFF6FF',
         borderWidth: 1,
-        borderColor: '#FECACA',
-    },
-    statusCardText: {
-        flex: 1,
-    },
-    statusCardTitle: {
-        fontSize: 18,
-        fontWeight: '800',
-        color: '#111827',
-    },
-    statusCardSub: {
-        fontSize: 13,
-        fontWeight: '500',
-        color: '#6B7280',
-        marginTop: 4,
-    },
-
-    // Rider Card
-    riderCard: {
+        borderColor: '#BFDBFE',
+        borderRadius: 12,
+        padding: 12,
         flexDirection: 'row',
         alignItems: 'center',
-        marginHorizontal: 20,
-        marginBottom: 12,
-        backgroundColor: '#fff',
-        borderRadius: 16,
-        padding: 16,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.05,
-        shadowRadius: 10,
-        elevation: 3,
-    },
-    riderAvatar: {
-        width: 48,
-        height: 48,
-        borderRadius: 24,
-        backgroundColor: Colors.primary,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    riderInfo: {
-        flex: 1,
-        marginLeft: 12,
-    },
-    riderName: {
-        fontSize: 16,
-        fontWeight: '800',
-        color: '#111827',
-    },
-    riderPhone: {
-        fontSize: 13,
-        color: '#6B7280',
-        marginTop: 2,
-    },
-    callBtn: {
-        width: 44,
-        height: 44,
-        borderRadius: 22,
-        backgroundColor: '#10B981',
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-
-    // Location Card
-    locationCard: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        marginHorizontal: 20,
-        marginBottom: 12,
-        backgroundColor: '#EBF3FF',
-        borderRadius: 16,
-        padding: 16,
-        gap: 12,
-    },
-    locationInfo: {
-        flex: 1,
-    },
-    locationTitle: {
-        fontSize: 14,
-        fontWeight: '700',
-        color: '#111827',
-    },
-    locationCoords: {
-        fontSize: 12,
-        color: '#6B7280',
-        marginTop: 2,
-    },
-
-    // Fare Card
-    fareCard: {
-        marginHorizontal: 20,
-        marginBottom: 12,
-        backgroundColor: '#fff',
-        borderRadius: 16,
-        padding: 16,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.05,
-        shadowRadius: 10,
-        elevation: 3,
-    },
-    fareRow: {
-        flexDirection: 'row',
         justifyContent: 'space-between',
-        alignItems: 'center',
-        paddingVertical: 6,
     },
-    fareLabel: {
-        fontSize: 14,
-        color: '#6B7280',
-        fontWeight: '500',
-    },
-    fareValue: {
-        fontSize: 20,
-        fontWeight: '900',
-        color: '#111827',
-    },
-    fareTimestamp: {
-        fontSize: 13,
-        fontWeight: '600',
-        color: '#6B7280',
-    },
-
-    // Bottom Actions
-    bottomActions: {
-        position: 'absolute',
-        bottom: 0,
-        left: 0,
-        right: 0,
-        padding: 20,
-        paddingBottom: Platform.OS === 'ios' ? 34 : 20,
-        backgroundColor: '#fff',
-        borderTopWidth: 1,
-        borderTopColor: '#F3F4F6',
-    },
-    cancelBtn: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingVertical: 14,
-        borderRadius: 14,
-        borderWidth: 1.5,
-        borderColor: '#FECACA',
-        backgroundColor: '#FEF2F2',
-        gap: 8,
-    },
-    cancelBtnText: {
-        fontSize: 15,
-        fontWeight: '700',
-        color: '#EF4444',
-    },
-    homeBtn: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingVertical: 16,
-        borderRadius: 16,
-        backgroundColor: Colors.primary,
-        gap: 8,
-        shadowColor: Colors.primary,
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.3,
-        shadowRadius: 8,
-        elevation: 6,
-    },
-    homeBtnText: {
-        fontSize: 16,
-        fontWeight: '800',
-        color: Colors.accent,
-    },
-
-    // Cancel Modal
-    modalOverlay: {
-        ...StyleSheet.absoluteFillObject,
-        backgroundColor: 'rgba(0,0,0,0.5)',
-        justifyContent: 'center',
-        alignItems: 'center',
-        padding: 20,
-        zIndex: 100,
-    },
-    modalContent: {
-        width: '100%',
-        backgroundColor: '#fff',
-        borderRadius: 24,
-        padding: 24,
-    },
-    modalTitle: {
-        fontSize: 20,
-        fontWeight: '900',
-        color: '#111827',
-        marginBottom: 4,
-    },
-    modalSub: {
-        fontSize: 14,
-        color: '#6B7280',
-        marginBottom: 16,
-    },
-    reasonInput: {
-        backgroundColor: '#F3F4F6',
-        borderRadius: 12,
-        padding: 14,
-        fontSize: 15,
-        color: '#111',
-        marginBottom: 20,
-    },
-    modalActions: {
-        flexDirection: 'row',
-        gap: 12,
-    },
-    modalKeepBtn: {
-        flex: 1,
-        paddingVertical: 14,
-        borderRadius: 12,
-        borderWidth: 1.5,
-        borderColor: '#E5E7EB',
-        alignItems: 'center',
-    },
-    modalKeepText: {
-        fontSize: 15,
-        fontWeight: '700',
-        color: '#6B7280',
-    },
-    modalCancelBtn: {
-        flex: 1,
-        paddingVertical: 14,
-        borderRadius: 12,
-        backgroundColor: '#EF4444',
-        alignItems: 'center',
-    },
-    modalCancelText: {
-        fontSize: 15,
-        fontWeight: '700',
-        color: '#fff',
-    },
+    liveBannerLeft: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
+    livePulseDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#22C55E' },
+    liveBannerTitle: { fontSize: 14, fontWeight: '700', color: '#1E40AF' },
+    liveBannerSub: { fontSize: 12, color: '#60A5FA', marginTop: 2 },
+    statusContainer: { backgroundColor: '#fff', borderRadius: 16, padding: 16, gap: 16, borderWidth: 1, borderColor: '#E5E7EB' },
+    statusTimeline: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
+    statusStep: { alignItems: 'center', flex: 1 },
+    statusDotRow: { flexDirection: 'row', alignItems: 'center', width: '100%', justifyContent: 'center' },
+    statusDot: { width: 22, height: 22, borderRadius: 11, backgroundColor: '#E5E7EB', justifyContent: 'center', alignItems: 'center' },
+    statusDotReached: { backgroundColor: Colors.primary },
+    statusDotCurrent: { backgroundColor: Colors.primary, borderWidth: 3, borderColor: '#DBEAFE' },
+    statusDotCancelled: { backgroundColor: '#EF4444', borderColor: '#FEE2E2' },
+    statusLine: { flex: 1, height: 2, backgroundColor: '#E5E7EB', position: 'absolute', right: '-50%', left: '50%', top: 10 },
+    statusLineReached: { backgroundColor: Colors.primary },
+    statusLabel: { fontSize: 9, color: '#9CA3AF', textAlign: 'center', marginTop: 4, fontWeight: '500' },
+    statusLabelReached: { color: '#374151' },
+    statusLabelCurrent: { color: Colors.primary, fontWeight: '700' },
+    statusCard: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#F3F4F6', borderRadius: 12, padding: 12 },
+    statusCardCancelled: { backgroundColor: '#FEF2F2' },
+    statusCardText: { flex: 1 },
+    statusCardTitle: { fontSize: 15, fontWeight: '700', color: '#111827' },
+    statusCardSub: { fontSize: 13, color: '#6B7280', marginTop: 2 },
+    riderCard: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#fff', borderRadius: 16, padding: 16, borderWidth: 1, borderColor: '#E5E7EB' },
+    riderAvatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: Colors.primary, justifyContent: 'center', alignItems: 'center' },
+    riderInfo: { flex: 1 },
+    riderName: { fontSize: 16, fontWeight: '700', color: '#111827' },
+    riderSubtitle: { fontSize: 13, color: '#6B7280', marginTop: 2 },
+    callBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#22C55E', justifyContent: 'center', alignItems: 'center' },
+    locationDetailCard: { backgroundColor: '#fff', borderRadius: 16, padding: 14, borderWidth: 1, borderColor: '#E5E7EB' },
+    dropsContainer: { gap: 10 },
+    dropDetailCard: { backgroundColor: '#fff', borderRadius: 16, padding: 14, borderWidth: 1, borderColor: '#E5E7EB' },
+    locationDetailHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 6 },
+    locationIndicator: { width: 8, height: 8, borderRadius: 4 },
+    locationDetailType: { fontSize: 11, fontWeight: '700', color: Colors.primary },
+    locationDetailAddress: { fontSize: 14, color: '#374151', lineHeight: 20 },
+    receiverRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#F3F4F6' },
+    receiverInfo: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    receiverAvatarSmall: { width: 24, height: 24, borderRadius: 12, backgroundColor: '#EFF6FF', justifyContent: 'center', alignItems: 'center' },
+    receiverName: { fontSize: 13, fontWeight: '600', color: '#1F2937' },
+    receiverPhone: { fontSize: 12, color: '#6B7280' },
+    callReceiverBtn: { width: 32, height: 32, borderRadius: 16, backgroundColor: '#22C55E', justifyContent: 'center', alignItems: 'center' },
+    fareCard: { backgroundColor: '#fff', borderRadius: 16, padding: 16, borderWidth: 1, borderColor: '#E5E7EB' },
+    fareRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+    fareLabel: { fontSize: 15, fontWeight: '700', color: '#111827' },
+    fareValue: { fontSize: 18, fontWeight: '800', color: Colors.primary },
+    receiptContainer: { marginTop: 10 },
+    receiptDivider: { height: 1, backgroundColor: '#E5E7EB', marginVertical: 8 },
+    receiptRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 3 },
+    receiptLabel: { fontSize: 13, color: '#6B7280' },
+    receiptAmount: { fontSize: 13, fontWeight: '600', color: '#374151' },
+    bottomActions: { position: 'absolute', bottom: 0, left: 0, right: 0, padding: 16, backgroundColor: '#fff', borderTopWidth: 1, borderTopColor: '#E5E7EB' },
+    cancelBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 12, borderRadius: 12, backgroundColor: '#FEF2F2', borderWidth: 1, borderColor: '#FEE2E2' },
+    cancelBtnText: { fontSize: 14, fontWeight: '700', color: '#EF4444' },
+    homeBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 14, borderRadius: 12, backgroundColor: Colors.primary },
+    homeBtnText: { fontSize: 15, fontWeight: '700', color: '#fff' },
+    modalOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center', padding: 20 },
+    modalContent: { backgroundColor: '#fff', borderRadius: 20, padding: 24, width: '100%', maxWidth: 360, gap: 12 },
+    modalTitle: { fontSize: 18, fontWeight: '800', color: '#111827' },
+    modalSub: { fontSize: 13, color: '#6B7280' },
+    reasonInput: { borderWidth: 1, borderColor: '#D1D5DB', borderRadius: 10, padding: 10, fontSize: 14, color: '#111827' },
+    modalButtons: { flexDirection: 'row', gap: 10, marginTop: 8 },
+    modalCancelBtn: { flex: 1, paddingVertical: 12, borderRadius: 10, backgroundColor: '#F3F4F6', alignItems: 'center' },
+    modalCancelText: { fontSize: 14, fontWeight: '600', color: '#4B5563' },
+    modalConfirmBtn: { flex: 1, paddingVertical: 12, borderRadius: 10, backgroundColor: '#EF4444', alignItems: 'center' },
+    modalConfirmText: { fontSize: 14, fontWeight: '700', color: '#fff' },
 });

@@ -8,7 +8,6 @@ import {
     Image,
     Platform,
     StyleSheet,
-    Switch,
     Text,
     TouchableOpacity,
     View
@@ -92,7 +91,6 @@ export default function SelectVehicleScreen() {
     const [selectedId, setSelectedId] = useState<string | null>(null);
     const [currentCoverage, setCurrentCoverage] = useState(0.80);
     const [sheetIndex, setSheetIndex] = useState(0);
-    const [bookingMode, setBookingMode] = useState<'NOW' | 'LATER' | 'POOL'>('NOW');
     const [isInfoSheetOpen, setIsInfoSheetOpen] = useState(false);
     const [isGoodsSheetOpen, setIsGoodsSheetOpen] = useState(false);
 
@@ -101,9 +99,9 @@ export default function SelectVehicleScreen() {
 
     const bottomSheetRef = useRef<BottomSheet>(null);
     const infoBottomSheetRef = useRef<BottomSheet>(null);
-    const scrollViewRef = useRef<any>(null); // Ref for scrolling to top
+    const scrollViewRef = useRef<any>(null);
     const snapPoints = useMemo(() => {
-        return [SCREEN_HEIGHT * 0.8, SCREEN_HEIGHT];
+        return [SCREEN_HEIGHT * 0.80];
     }, []);
 
     const infoSnapPoints = useMemo(() => ['75%', '90%'], []);
@@ -131,45 +129,31 @@ export default function SelectVehicleScreen() {
         if (categoryKeys.length > 0) {
             const initial: Record<string, boolean> = {};
             categoryKeys.forEach((key, idx) => {
-                initial[key] = idx === 0; // Expand only the first
+                initial[key] = idx === 0;
             });
             setExpandedCategories(initial);
         }
     }, [categoryKeys.join(',')]);
 
     // Snapshot the selectedCategoryId at the time this screen mounts.
-    // Using a ref prevents the quote useEffect from re-firing if the store
-    // value changes during the screen's lifecycle (which caused the 4-vehicle bug).
     const categoryIdAtMount = useRef(selectedCategoryId).current;
 
-    // Filter vehicles: booking mode + the category selected on home screen
+    // Filter vehicles: the category selected on home screen
     const displayedVehicles = useMemo(() => {
         let vList = vehiclesData;
-
-        // Filter to the chosen category (client-side guarantee, even if API ignores categoryId)
         if (categoryIdAtMount) {
             vList = vList.filter(v => v.categoryId === categoryIdAtMount);
         }
-
-        if (bookingMode === 'POOL') {
-            vList = vList.filter(v => v.category !== 'Trucks');
-        } else if (bookingMode === 'LATER') {
-            vList = vList.map(v => ({ ...v, time: 'Scheduled', price: `₹${parseInt(v.price.replace('₹', '')) + 50}` }));
-        }
         return vList;
-    }, [bookingMode, vehiclesData, categoryIdAtMount]);
+    }, [vehiclesData, categoryIdAtMount]);
 
     const selectedVehicle = vehiclesData.find(v => v.id === selectedId) || vehiclesData[0] || null;
-
-    // Categories are already filtered via selectedCategoryId passed to the quote API
-    // (set in the booking store when user taps a category card on the home screen)
 
     // Fetch quote once on mount (with the snapshotted categoryId)
     useEffect(() => {
         const fetchQuote = async () => {
             const pickupLoc = pickups[0]?.location;
             const dropLocs = drops.map(d => d.location).filter(Boolean);
-            // Use the category chosen on the home screen (from store)
             if (clusterId && pickupLoc && dropLocs.length > 0) {
                 setLoadingVehicles(true);
                 try {
@@ -182,7 +166,6 @@ export default function SelectVehicleScreen() {
                     console.log('vehicle apis res', res);
 
                     if (res && res.vehicles && res.vehicles.length > 0) {
-                        // Store distance + duration from OLA maps
                         if (res.distanceKm) {
                             setDistance(res.distanceKm);
                             setDistanceKm(res.distanceKm);
@@ -205,7 +188,6 @@ export default function SelectVehicleScreen() {
                             taxAmount: v.taxAmount ?? 0,
                             taxMode: v.taxMode ?? '',
                             lines: (v.lines ?? []) as Array<{ type: string; label: string; amount: number }>,
-                            // Use real road duration from OLA maps
                             time: res.durationMinutes
                                 ? `${Math.round(res.durationMinutes)} min`
                                 : '—',
@@ -226,7 +208,7 @@ export default function SelectVehicleScreen() {
         };
         fetchQuote();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [clusterId, pickups, drops]); // NOT depending on selectedCategoryId — use the mount-time snapshot
+    }, [clusterId, pickups, drops]);
 
 
     const toggleCategory = useCallback((category: string) => {
@@ -251,16 +233,13 @@ export default function SelectVehicleScreen() {
 
     const handleProceedToGoods = () => {
         if (!selectedVehicle) return;
-        // Store the selected vehicle in the booking store
         setSelectedVehicle(selectedVehicle);
-        // Navigate to Review Booking
         router.push('/review-booking');
     };
 
     const handleSheetChange = useCallback((index: number) => {
         setSheetIndex(index);
-        if (index === 0) setCurrentCoverage(0.80);
-        if (index === 1) setCurrentCoverage(1.0);
+        setCurrentCoverage(0.80);
     }, []);
 
 
@@ -277,9 +256,21 @@ export default function SelectVehicleScreen() {
                     onPress={() => handleVehiclePress(item)}
                     activeOpacity={0.8}
                 >
+                    {/* Selected vehicle shows dimension badges */}
+                    {isSelected && item.dimensions && item.dimensions !== 'N/A' && (
+                        <View style={styles.dimensionBadgesRow}>
+                            {item.dimensions.split('x').map((dim, idx) => (
+                                <View key={idx} style={styles.dimensionBadge}>
+                                    <Text style={styles.dimensionBadgeText}>
+                                        {dim.trim()}
+                                    </Text>
+                                </View>
+                            ))}
+                        </View>
+                    )}
                     <View style={styles.vehicleRowContent}>
-                        <View style={styles.vehicleIconWrap}>
-                            <Image source={item.image} style={styles.vehicleImg} resizeMode="contain" />
+                        <View style={[styles.vehicleIconWrap, isSelected && styles.vehicleIconWrapSelected]}>
+                            <Image source={item.image} style={[styles.vehicleImg, isSelected && styles.vehicleImgSelected]} resizeMode="contain" />
                         </View>
                         <View style={styles.vehicleInfo}>
                             <View style={styles.nameRow}>
@@ -289,7 +280,7 @@ export default function SelectVehicleScreen() {
                                 </TouchableOpacity>
                             </View>
                             <Text style={styles.vehicleSub}>
-                                {item.weight} • {item.time}
+                                {item.weight} · {item.time}
                             </Text>
                         </View>
                         <View style={styles.priceCol}>
@@ -297,9 +288,13 @@ export default function SelectVehicleScreen() {
                                 <Text style={styles.originalPrice}>{item.originalPrice}</Text>
                             )}
                             <Text style={[styles.vehiclePrice, isSelected && styles.selectedPrice]}>{item.price}</Text>
+                            {item.isRecommended && isSelected && (
+                                <View style={styles.ecoBadge}>
+                                    <Ionicons name="leaf" size={10} color={Colors.success} />
+                                </View>
+                            )}
                         </View>
                     </View>
-
                 </TouchableOpacity>
             </Animated.View>
         );
@@ -346,14 +341,13 @@ export default function SelectVehicleScreen() {
 
             {/* 2. Floating Header */}
             <View style={styles.header} pointerEvents="box-none">
-                {sheetIndex < 2 && (
-                    <TouchableOpacity
-                        onPress={() => router.back()}
-                        style={styles.backBtn}
-                    >
-                        <Ionicons name="arrow-back" size={24} color="#111" />
-                    </TouchableOpacity>
-                )}
+                <TouchableOpacity
+                    onPress={() => router.back()}
+                    style={styles.backBtn}
+                >
+                    <Ionicons name="arrow-back" size={24} color="#111" />
+                </TouchableOpacity>
+                <Text style={styles.headerTitle}>Select Vehicle</Text>
                 <View style={{ width: 44 }} />
             </View>
 
@@ -374,21 +368,13 @@ export default function SelectVehicleScreen() {
                 >
                     <Animated.View
                         layout={Layout.springify().mass(0.8).damping(18)}
-                        style={{ flex: 1, minHeight: SCREEN_HEIGHT * 0.8 }}
+                        style={{ flex: 1, minHeight: SCREEN_HEIGHT * 0.55 }}
                     >
                         <Animated.View
                             key="vehicle-step"
                             entering={SlideInLeft.duration(300)}
                             exiting={SlideOutLeft.duration(200)}
                         >
-                            {sheetIndex === 2 && (
-                                <View style={styles.sheetTopHeader}>
-                                    <TouchableOpacity onPress={() => router.back()} style={styles.sheetBackBtn}>
-                                        <Ionicons name="arrow-back" size={24} color="#111" />
-                                    </TouchableOpacity>
-                                    <Text style={styles.sheetHeaderText}>Select Vehicle</Text>
-                                </View>
-                            )}
 
                             {/* Route info: distance + ETA pills */}
                             {loadingVehicles ? (
@@ -413,16 +399,9 @@ export default function SelectVehicleScreen() {
                                 </View>
                             ) : null}
 
-                            {/* 
-                              * When a specific category is pre-selected (user tapped e.g. "2 Wheeler"
-                              * on home screen), show all vehicles in a flat list with a category header.
-                              * When no category is selected, show grouped collapsible sections.
-                              */}
                             {displayedVehicles.length > 0 && (
                                 categoryIdAtMount ? (
-                                    // ── SINGLE CATEGORY: flat list ────────────────────────────
                                     <>
-                                        {/* Category pill header */}
                                         <View style={styles.categoryPillRow}>
                                             <View style={styles.categoryPill}>
                                                 <Text style={styles.categoryPillText}>
@@ -436,7 +415,6 @@ export default function SelectVehicleScreen() {
                                         {displayedVehicles.map(renderVehicleItem)}
                                     </>
                                 ) : (
-                                    // ── ALL CATEGORIES: grouped collapsible sections ──────────
                                     <>
                                         <Text style={styles.sectionLabel}>{t('recommended')}</Text>
                                         {displayedVehicles.filter(v => v.isRecommended || v.category === 'Recommended').slice(0, 1).map(renderVehicleItem)}
@@ -449,34 +427,8 @@ export default function SelectVehicleScreen() {
                 </BottomSheetScrollView>
             </BottomSheet>
 
-
-            {/* Fixed Footer */}
+            {/* Fixed Footer — Simple Proceed Button */}
             <View style={styles.footer}>
-                {/* Booking Mode Tabs */}
-                <View style={styles.tabsRow}>
-                    <TouchableOpacity
-                        style={[styles.tabBtn, bookingMode === 'NOW' && styles.tabBtnActive]}
-                        onPress={() => setBookingMode('NOW')}
-                    >
-                        <Ionicons name="time" size={16} color={bookingMode === 'NOW' ? '#fff' : '#6B7280'} />
-                        <Text style={[styles.tabText, bookingMode === 'NOW' && styles.tabTextActive]}>Book Now</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                        style={[styles.tabBtn, bookingMode === 'LATER' && styles.tabBtnActive]}
-                        onPress={() => setBookingMode('LATER')}
-                    >
-                        <Ionicons name="calendar" size={16} color={bookingMode === 'LATER' ? '#fff' : '#6B7280'} />
-                        <Text style={[styles.tabText, bookingMode === 'LATER' && styles.tabTextActive]}>Book Later</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                        style={[styles.tabBtn, bookingMode === 'POOL' && styles.tabBtnActive]}
-                        onPress={() => setBookingMode('POOL')}
-                    >
-                        <Ionicons name="people" size={16} color={bookingMode === 'POOL' ? '#fff' : '#6B7280'} />
-                        <Text style={[styles.tabText, bookingMode === 'POOL' && styles.tabTextActive]}>Pooling</Text>
-                    </TouchableOpacity>
-                </View>
-
                 <View style={styles.actionRow}>
                     {selectedVehicle && (
                         <Animated.View
@@ -485,8 +437,7 @@ export default function SelectVehicleScreen() {
                             style={{ flex: 1 }}
                         >
                             <TouchableOpacity style={styles.bookNowCompleteBtn} onPress={handleProceedToGoods}>
-                                <Text style={styles.btnMainText}>Proceed With {selectedVehicle.name}</Text>
-                                <Ionicons name="arrow-forward" size={18} color="#fff" />
+                                <Text style={styles.btnMainText}>Proceed with {selectedVehicle.name}</Text>
                             </TouchableOpacity>
                         </Animated.View>
                     )}
@@ -510,78 +461,52 @@ export default function SelectVehicleScreen() {
                         contentContainerStyle={styles.infoSheetContent}
                         showsVerticalScrollIndicator={false}
                     >
-                        {/* Vehicle Diagram */}
-                        <View style={styles.modalHeader}>
-                            <View style={styles.diagramHeaderContainer}>
-                                <Text style={styles.diagramLabel}>{infoVehicle.dimensions || 'N/A'}</Text>
-                                <View style={styles.diagramLine} />
-                            </View>
-                        </View>
-
+                        {/* Vehicle Diagram — Front + Side views with dimension labels */}
                         <View style={styles.diagramBox}>
-                            <View style={styles.diagramMain}>
-                                <View style={styles.diagramSide}>
-                                    <View style={styles.diaTopLabel}><Text style={styles.diaText}>{infoVehicle.capacity || 'N/A'}</Text></View>
-                                    <View style={styles.diaVehicleBox}>
-                                        <Image source={infoVehicle.image} style={styles.modalVehicleImg} resizeMode="contain" />
+                            <View style={styles.diagramViews}>
+                                {/* Front View */}
+                                <View style={styles.diagramViewCol}>
+                                    <View style={styles.dimLabelTop}>
+                                        <Text style={styles.dimValue}>
+                                            {infoVehicle.dimensions ? infoVehicle.dimensions.split('x')[1]?.replace(/[^0-9.]/g, '') + ' ft' : ''}
+                                        </Text>
                                     </View>
+                                    <View style={styles.dimLabelTopLine} />
+                                    <Image source={infoVehicle.image} style={styles.modalVehicleImgFront} resizeMode="contain" />
                                 </View>
-                                <View style={styles.diagramRight}>
-                                    <Text style={styles.diaText}>{infoVehicle.weight || 'N/A'}</Text>
+                                {/* Side View */}
+                                <View style={styles.diagramViewCol}>
+                                    <View style={styles.dimLabelTop}>
+                                        <Text style={styles.dimValue}>
+                                            {infoVehicle.dimensions ? infoVehicle.dimensions.split('x')[0]?.replace(/[^0-9.]/g, '') + ' ft' : ''}
+                                        </Text>
+                                    </View>
+                                    <View style={styles.dimLabelTopLine} />
+                                    <View style={styles.sideViewRow}>
+                                        <Image source={infoVehicle.image} style={styles.modalVehicleImgSide} resizeMode="contain" />
+                                        <View style={styles.dimLabelSide}>
+                                            <View style={styles.dimLabelSideLine} />
+                                            <Text style={styles.dimValueSide}>
+                                                {infoVehicle.dimensions ? infoVehicle.dimensions.split('x')[2]?.replace(/[^0-9.]/g, '') + ' ft' : ''}
+                                            </Text>
+                                        </View>
+                                    </View>
                                 </View>
                             </View>
                         </View>
 
                         <Text style={styles.modalVehicleName}>{infoVehicle.name}</Text>
-                        <Text style={styles.modalVehicleSub}>{infoVehicle.capacity} • {infoVehicle.dimensions}</Text>
-
-                        {/* ── Fare Breakdown ─────────────────── */}
-                        {(infoVehicle as any).lines && (infoVehicle as any).lines.length > 0 && (
-                            <View style={styles.fareBreakdownCard}>
-                                <Text style={styles.fareBreakdownTitle}>Fare Breakdown</Text>
-                                {((infoVehicle as any).lines as Array<{ type: string; label: string; amount: number }>).map((line, idx) => (
-                                    <View key={`${line.type}-${idx}`} style={styles.fareRow}>
-                                        <View style={styles.fareRowLeft}>
-                                            <View style={[
-                                                styles.fareTypeDot,
-                                                { backgroundColor: getFareLineColor(line.type) }
-                                            ]} />
-                                            <Text style={styles.fareLineLabel}>{line.label}</Text>
-                                        </View>
-                                        <Text style={[
-                                            styles.fareLineAmount,
-                                            line.amount < 0 && styles.fareLineNegative
-                                        ]}>
-                                            {line.amount < 0 ? `-₹${Math.abs(line.amount)}` : `₹${line.amount}`}
-                                        </Text>
-                                    </View>
-                                ))}
-                                <View style={styles.fareDivider} />
-                                {/* Tax */}
-                                {(infoVehicle as any).taxAmount > 0 && (
-                                    <View style={styles.fareRow}>
-                                        <View style={styles.fareRowLeft}>
-                                            <View style={[styles.fareTypeDot, { backgroundColor: '#9CA3AF' }]} />
-                                            <Text style={styles.fareLineLabel}>
-                                                Tax {(infoVehicle as any).taxMode ? `(${(infoVehicle as any).taxMode})` : ''}
-                                            </Text>
-                                        </View>
-                                        <Text style={styles.fareLineAmount}>₹{Math.round((infoVehicle as any).taxAmount)}</Text>
-                                    </View>
-                                )}
-                                {/* Grand Total */}
-                                <View style={[styles.fareRow, styles.fareTotalRow]}>
-                                    <Text style={styles.fareTotalLabel}>Total Estimate</Text>
-                                    <Text style={styles.fareTotalAmount}>{infoVehicle.price}</Text>
-                                </View>
-                            </View>
-                        )}
+                        <Text style={styles.modalVehicleSub}>
+                            {infoVehicle.weight} · {infoVehicle.dimensions ? (
+                                `${infoVehicle.dimensions.split('x')[0]?.replace(/[^0-9.]/g, '')}ft x ${infoVehicle.dimensions.split('x')[1]?.replace(/[^0-9.]/g, '')}ft x ${infoVehicle.dimensions.split('x')[2]?.replace(/[^0-9.]/g, '')}ft`
+                            ) : 'N/A'}
+                        </Text>
 
                         <TouchableOpacity
                             style={styles.modalDoneBtn}
                             onPress={() => infoBottomSheetRef.current?.close()}
                         >
-                            <Text style={styles.modalDoneText}>Select This Vehicle</Text>
+                            <Text style={styles.modalDoneText}>Done</Text>
                         </TouchableOpacity>
                     </BottomSheetScrollView>
                 )}
@@ -604,13 +529,13 @@ const styles = StyleSheet.create({
     },
     sheetBackground: {
         backgroundColor: '#fff',
-        borderTopLeftRadius: 32,
-        borderTopRightRadius: 32,
+        borderTopLeftRadius: 24,
+        borderTopRightRadius: 24,
         shadowColor: '#000',
-        shadowOffset: { width: 0, height: -10 },
-        shadowOpacity: 0.1,
-        shadowRadius: 20,
-        elevation: 20,
+        shadowOffset: { width: 0, height: -6 },
+        shadowOpacity: 0.08,
+        shadowRadius: 16,
+        elevation: 16,
     },
     handleIndicator: {
         backgroundColor: '#D1D5DB',
@@ -621,7 +546,7 @@ const styles = StyleSheet.create({
     },
     header: {
         position: 'absolute',
-        top: Platform.OS === 'ios' ? 60 : 48,
+        top: Platform.OS === 'ios' ? 60 : 44,
         left: 16,
         right: 16,
         flexDirection: 'row',
@@ -638,9 +563,12 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
         elevation: 4,
         shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.1,
+        shadowRadius: 4,
     },
     headerTitle: {
-        fontSize: 16,
+        fontSize: 18,
         fontWeight: '700',
         color: '#1F2937',
         backgroundColor: 'rgba(255,255,255,0.95)',
@@ -649,31 +577,15 @@ const styles = StyleSheet.create({
         borderRadius: 20,
         overflow: 'hidden',
         elevation: 2,
-    },
-    sheetTopHeader: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        marginBottom: 20,
-        backgroundColor: '#fff',
-    },
-    sheetBackBtn: {
-        width: 44,
-        height: 44,
-        borderRadius: 22,
-        backgroundColor: '#F3F4F6',
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginRight: 12,
-    },
-    sheetHeaderText: {
-        fontSize: 20,
-        fontWeight: '800',
-        color: '#111',
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 1 },
+        shadowOpacity: 0.08,
+        shadowRadius: 3,
     },
     content: {
-        paddingHorizontal: 20,
-        paddingTop: 8,
-        paddingBottom: 120, // Add padding to clear the absolute footer
+        paddingHorizontal: 16,
+        paddingTop: 4,
+        paddingBottom: 120,
     },
     sectionLabel: {
         fontSize: 11,
@@ -684,16 +596,15 @@ const styles = StyleSheet.create({
         marginTop: 12,
         textTransform: 'uppercase',
     },
-    // Shown when a specific category was pre-selected on the home screen
     categoryPillRow: {
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
-        marginBottom: 12,
-        marginTop: 8,
+        marginBottom: 8,
+        marginTop: 4,
     },
     categoryPill: {
-        backgroundColor: '#025EE5',
+        backgroundColor: Colors.primary,
         borderRadius: 20,
         paddingHorizontal: 14,
         paddingVertical: 5,
@@ -717,39 +628,33 @@ const styles = StyleSheet.create({
         alignItems: 'center',
     },
 
-
     /* Route Summary Card */
     routeCard: {
-        backgroundColor: '#fff',
-        borderRadius: 20,
+        backgroundColor: '#F8FAFC',
+        borderRadius: 16,
         padding: 16,
         paddingBottom: 8,
-        marginBottom: 16,
+        marginBottom: 12,
         borderWidth: 1,
         borderColor: '#E5E7EB',
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.05,
-        shadowRadius: 10,
-        elevation: 2,
     },
     routePoints: {
         flexDirection: 'row',
         alignItems: 'flex-start',
         borderBottomWidth: 1,
         borderBottomColor: '#F3F4F6',
-        paddingBottom: 16,
+        paddingBottom: 14,
     },
     routeLineBox: {
         alignItems: 'center',
-        paddingTop: 6,
+        paddingTop: 4,
         marginRight: 10,
     },
     verticalLine: {
         width: 1.5,
-        height: 20,
+        height: 18,
         backgroundColor: '#E5E7EB',
-        marginVertical: 4,
+        marginVertical: 3,
     },
     routeTextCol: {
         flex: 1,
@@ -757,15 +662,16 @@ const styles = StyleSheet.create({
     routePointItem: {
     },
     routeUser: {
-        fontSize: 13,
-        color: '#9CA3AF',
-        fontWeight: '500',
+        fontSize: 14,
+        color: '#111827',
+        fontWeight: '700',
     },
     routeAddr: {
-        fontSize: 15,
-        color: '#1F2937',
-        fontWeight: '600',
+        fontSize: 12,
+        color: '#6B7280',
+        fontWeight: '500',
         marginTop: 2,
+        lineHeight: 16,
     },
     swapBtn: {
         width: 32,
@@ -799,20 +705,7 @@ const styles = StyleSheet.create({
         backgroundColor: '#E5E7EB',
     },
 
-    /* Vehicle List Header */
-    vehicleListHeader: {
-        alignItems: 'center',
-        paddingVertical: 10,
-        marginBottom: 4,
-    },
-    listHandle: {
-        width: 40,
-        height: 4,
-        backgroundColor: '#E5E7EB',
-        borderRadius: 2,
-    },
-
-    /* Vehicle Item Updates */
+    /* Vehicle Item */
     vehicleRowContent: {
         flexDirection: 'row',
         alignItems: 'center',
@@ -821,123 +714,156 @@ const styles = StyleSheet.create({
         padding: 4,
         marginLeft: -4,
     },
-    selectedExpansion: {
-        marginTop: 12,
-        paddingTop: 12,
-        borderTopWidth: 1,
-        borderTopColor: 'rgba(59, 130, 246, 0.1)',
-        alignItems: 'center',
-    },
-    miniDiagramBox: {
-        alignItems: 'center',
-    },
-    miniDiagramHeader: {
-        flexDirection: 'row',
-        gap: 20,
-        marginBottom: 4,
-    },
-    miniDiagramMain: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 8,
-    },
-    miniDiagramImgBox: {
+
+    /* Vehicle Row */
+    vehicleRow: {
+        flexDirection: 'column',
+        alignItems: 'stretch',
+        paddingVertical: 14,
+        paddingHorizontal: 14,
+        borderRadius: 16,
+        marginTop: 8,
+        borderWidth: 2,
+        borderColor: '#F3F4F6',
         backgroundColor: '#fff',
-        padding: 10,
+    },
+    selectedRow: {
+        borderColor: Colors.primary,
+        backgroundColor: '#F8FAFF',
+    },
+    vehicleIconWrap: {
+        width: 72,
+        height: 60,
         borderRadius: 12,
-        elevation: 1,
+        backgroundColor: '#F9FAFB',
+        alignItems: 'center',
+        justifyContent: 'center',
+        marginRight: 14,
     },
-    diagramLabelSmall: {
-        fontSize: 10,
-        fontWeight: '800',
-        color: Colors.primary,
+    vehicleIconWrapSelected: {
+        backgroundColor: '#EBF3FF',
     },
-    diagramLabelSmallRotated: {
-        fontSize: 10,
-        fontWeight: '800',
-        color: Colors.primary,
-        transform: [{ rotate: '-90deg' }],
+    vehicleImg: {
+        width: 65,
+        height: 55,
+    },
+    vehicleImgSelected: {
+        width: 68,
+        height: 58,
+    },
+    modalVehicleImg: {
+        width: 120,
+        height: 100,
+    },
+    vehicleInfo: { flex: 1 },
+    nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    vehicleName: { fontSize: 16, fontWeight: '700', color: '#1F2937' },
+    selectedText: { color: Colors.primary, fontWeight: '800' },
+    vehicleSub: { fontSize: 13, color: '#6B7280', marginTop: 3, fontWeight: '500' },
+    priceCol: { alignItems: 'flex-end' },
+    originalPrice: { fontSize: 12, color: '#9CA3AF', textDecorationLine: 'line-through', marginBottom: 2 },
+    vehiclePrice: { fontSize: 18, fontWeight: '800', color: '#1F2937' },
+    selectedPrice: { color: Colors.primary },
+    ecoBadge: {
+        marginTop: 4,
+        alignSelf: 'flex-end',
     },
 
-    /* Modal Styles */
-    modalOverlay: {
-        flex: 1,
-        backgroundColor: 'rgba(0,0,0,0.5)',
-        justifyContent: 'center',
-        alignItems: 'center',
-        padding: 20,
+    /* Dimension badges on selected vehicle */
+    dimensionBadgesRow: {
+        flexDirection: 'row',
+        gap: 6,
+        marginBottom: 8,
+        paddingLeft: 4,
     },
-    modalContent: {
-        width: '100%',
-        backgroundColor: '#fff',
-        borderRadius: 32,
-        padding: 24,
-        paddingTop: 16,
-        alignItems: 'center',
+    dimensionBadge: {
+        backgroundColor: '#EBF3FF',
+        borderRadius: 6,
+        paddingHorizontal: 8,
+        paddingVertical: 3,
     },
-    modalHeader: {
-        width: '100%',
+    dimensionBadgeText: {
+        fontSize: 11,
+        fontWeight: '800',
+        color: Colors.primary,
+    },
+
+    /* Category Header */
+    categorySection: { marginTop: 4 },
+    categoryHeader: {
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'center',
-        marginBottom: 20,
+        paddingVertical: 10,
+        borderBottomWidth: 1,
+        borderBottomColor: '#F3F4F6',
     },
-    diagramHeaderContainer: {
-        flex: 1,
-        alignItems: 'center',
-    },
-    diagramLabel: {
-        fontSize: 16,
-        fontWeight: '900',
-        color: '#1F2937',
-        marginBottom: 4,
-    },
-    diagramLine: {
-        width: '40%',
-        height: 3,
-        backgroundColor: Colors.primary,
-        borderRadius: 2,
-    },
-    modalClose: {
-        position: 'absolute',
-        right: 0,
-        top: 0,
-    },
+
+    /* Modal / Info Sheet Styles */
     diagramBox: {
         width: '100%',
         backgroundColor: '#EFF6FF',
         borderRadius: 20,
-        padding: 30,
+        padding: 24,
+        paddingTop: 16,
         marginBottom: 24,
     },
-    diagramMain: {
+    diagramViews: {
         flexDirection: 'row',
+        justifyContent: 'space-around',
+        alignItems: 'flex-end',
+        gap: 16,
+    },
+    diagramViewCol: {
         alignItems: 'center',
-        justifyContent: 'center',
-        gap: 20,
+        flex: 1,
     },
-    diagramSide: {
-        alignItems: 'center',
+    dimLabelTop: {
+        backgroundColor: '#fff',
+        borderRadius: 6,
+        paddingHorizontal: 10,
+        paddingVertical: 4,
+        marginBottom: 4,
+        borderWidth: 1,
+        borderColor: '#BFDBFE',
     },
-    diaTopLabel: {
-        marginBottom: 8,
-    },
-    diagramRight: {
-        height: 80,
-        justifyContent: 'center',
-        borderLeftWidth: 1.5,
-        borderLeftColor: '#BFDBFE',
-        paddingLeft: 10,
-    },
-    diaText: {
+    dimValue: {
         fontSize: 14,
         fontWeight: '900',
-        color: '#1F2937',
+        color: Colors.primary,
     },
-    diaVehicleBox: {
-        backgroundColor: '#fff',
-        borderRadius: 16,
-        padding: 12,
+    dimLabelTopLine: {
+        width: 1.5,
+        height: 8,
+        backgroundColor: '#93C5FD',
+        marginBottom: 4,
+    },
+    modalVehicleImgFront: {
+        width: 90,
+        height: 80,
+    },
+    modalVehicleImgSide: {
+        width: 110,
+        height: 80,
+    },
+    sideViewRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+    },
+    dimLabelSide: {
+        alignItems: 'center',
+        marginLeft: 4,
+    },
+    dimLabelSideLine: {
+        height: 40,
+        width: 1.5,
+        backgroundColor: '#93C5FD',
+        marginBottom: 4,
+    },
+    dimValueSide: {
+        fontSize: 13,
+        fontWeight: '900',
+        color: Colors.primary,
     },
     modalVehicleName: {
         fontSize: 28,
@@ -955,345 +881,14 @@ const styles = StyleSheet.create({
         width: '100%',
         backgroundColor: Colors.primary,
         height: 56,
-        borderRadius: 18,
+        borderRadius: 16,
         alignItems: 'center',
         justifyContent: 'center',
     },
     modalDoneText: {
-        color: '#fff',
-        fontSize: 18,
-        fontWeight: '900',
-    },
-
-
-    /* Step 1: Vehicle Row */
-    vehicleRow: {
-        flexDirection: 'column',
-        alignItems: 'stretch',
-        paddingVertical: 12,
-        paddingHorizontal: 12,
-        borderRadius: 14,
-        marginTop: 6,
-        borderWidth: 1.5,
-        borderColor: '#F3F4F6',
-        backgroundColor: '#fff',
-    },
-    selectedRow: {
-        borderColor: Colors.primary,
-        backgroundColor: '#f6f9ff',
-    },
-    vehicleIconWrap: {
-        width: 70,
-        height: 60,
-        borderRadius: 12,
-        backgroundColor: '#F9FAFB',
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginRight: 16,
-    },
-    vehicleImg: {
-        width: 65,
-        height: 55,
-    },
-    modalVehicleImg: {
-        width: 120,
-        height: 100,
-    },
-    vehicleInfo: { flex: 1 },
-    nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-    vehicleName: { fontSize: 15, fontWeight: '700', color: '#1F2937' },
-    selectedText: { color: Colors.primary },
-    vehicleSub: { fontSize: 12, color: '#6B7280', marginTop: 2 },
-    priceCol: { alignItems: 'flex-end' },
-    originalPrice: { fontSize: 11, color: '#9CA3AF', textDecorationLine: 'line-through', marginBottom: 2 },
-    priceWithIcon: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-    vehiclePrice: { fontSize: 17, fontWeight: '800', color: '#1F2937' },
-    selectedPrice: { color: Colors.primary },
-    newBadge: { backgroundColor: Colors.primary, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 },
-    newBadgeText: { color: '#fff', fontSize: 8, fontWeight: '900' },
-
-    /* Featured Recommended */
-    featuredCard: {
-        backgroundColor: '#F9FAFB',
-        borderRadius: 20,
-        padding: 18,
-        marginBottom: 8,
-        borderWidth: 2,
-        borderColor: '#F3F4F6',
-    },
-    selectedFeatured: {
-        borderColor: Colors.primary,
-        backgroundColor: '#EBF3FF',
-    },
-    featuredBody: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-    },
-    featuredInfo: { flex: 1 },
-    featuredName: { fontSize: 20, fontWeight: '900', color: '#1F2937' },
-    featuredSub: { fontSize: 13, color: '#6B7280', marginTop: 4 },
-    featuredVisual: { alignItems: 'center', gap: 8 },
-    featuredIconBox: {
-        width: 72,
-        height: 56,
-        backgroundColor: '#fff',
-        borderRadius: 14,
-        alignItems: 'center',
-        justifyContent: 'center',
-        elevation: 2,
-    },
-    featuredPrice: { fontSize: 18, fontWeight: '900', color: '#1F2937' },
-
-    /* Step 2: Review View */
-    reviewHeader: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        marginBottom: 16,
-    },
-    reviewVehicleInfo: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 12,
-    },
-    vehiclePill: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 6,
-        backgroundColor: '#EBF3FF',
-        paddingHorizontal: 10,
-        paddingVertical: 5,
-        borderRadius: 12,
-        borderWidth: 1,
-        borderColor: '#BBF7D0',
-    },
-    vehiclePillText: {
-        fontSize: 13,
-        fontWeight: '700',
-        color: Colors.primary,
-    },
-    reviewPriceText: {
+        color: Colors.accent,
         fontSize: 18,
         fontWeight: '800',
-        color: '#1F2937',
-    },
-    changeVehicleBtn: {
-        paddingVertical: 4,
-    },
-    changeVehicleText: {
-        fontSize: 12,
-        fontWeight: '700',
-        color: Colors.primary,
-        textDecorationLine: 'underline',
-    },
-    reviewMainTitle: {
-        fontSize: 22,
-        fontWeight: '900',
-        color: '#111827',
-        marginBottom: 4,
-    },
-    reviewSubtitle: {
-        fontSize: 14,
-        color: '#6B7280',
-        marginBottom: 20,
-        lineHeight: 20,
-    },
-    fullCustomizeBtn: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 8,
-        paddingVertical: 14,
-        borderRadius: 16,
-        marginTop: 10,
-        backgroundColor: '#F9FAFB',
-        borderWidth: 1,
-        borderColor: '#E5E7EB',
-    },
-    fullCustomizeText: {
-        fontSize: 14,
-        fontWeight: '700',
-        color: '#4B5563',
-    },
-
-    /* Category Header */
-    categorySection: { marginTop: 4 },
-    categoryHeader: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        paddingVertical: 10,
-        borderBottomWidth: 1,
-        borderBottomColor: '#F3F4F6',
-    },
-
-    /* Share Space */
-    shareSpaceRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        paddingVertical: 12,
-        backgroundColor: '#fff',
-        borderBottomWidth: 1,
-        borderBottomColor: '#F3F4F6',
-        marginBottom: 12,
-    },
-    shareInfo: { flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 },
-    shareIconWrap: {
-        width: 44,
-        height: 44,
-        borderRadius: 12,
-        backgroundColor: '#EBF3FF',
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    shareTextWrap: { flex: 1 },
-    shareTitle: { fontSize: 14, fontWeight: '700', color: '#1F2937' },
-    shareSub: { fontSize: 11, color: '#6B7280', marginTop: 1 },
-
-    /* Footer Styles */
-    footer: {
-        position: 'absolute',
-        bottom: 0,
-        width: '100%',
-        paddingHorizontal: 20,
-        paddingTop: 12,
-        paddingBottom: Platform.OS === 'ios' ? 34 : 16,
-        backgroundColor: '#fff',
-        borderTopWidth: 1,
-        borderTopColor: '#F3F4F6',
-        zIndex: 1, // Lower zIndex to allow info sheet overlay
-    },
-    tabsRow: {
-        flexDirection: 'row',
-        backgroundColor: '#F3F4F6',
-        borderRadius: 12,
-        padding: 4,
-        marginBottom: 12,
-    },
-    tabBtn: {
-        flex: 1,
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingVertical: 8,
-        gap: 6,
-        borderRadius: 10,
-    },
-    tabBtnActive: {
-        backgroundColor: Colors.primary,
-    },
-    tabText: {
-        fontSize: 12,
-        fontWeight: '700',
-        color: '#6B7280',
-    },
-    tabTextActive: {
-        color: '#fff',
-    },
-    actionRow: { flexDirection: 'row', gap: 12, alignItems: 'center' },
-    unselectedFooterInfo: { flex: 1 },
-    unselectedTitle: { fontSize: 14, fontWeight: '700', color: '#1F2937' },
-    unselectedSub: { fontSize: 11, color: '#6B7280', marginTop: 1 },
-    primaryActionBtn: {
-        backgroundColor: Colors.primary,
-        paddingHorizontal: 20,
-        paddingVertical: 12,
-        borderRadius: 14,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 8,
-    },
-    primaryActionText: { color: Colors.accent, fontSize: 14, fontWeight: '700' },
-    bookNowCompleteBtn: {
-        flex: 1,
-        backgroundColor: Colors.primary,
-        borderRadius: 18,
-        height: 56,
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 12,
-    },
-    btnPriceBox: {
-        backgroundColor: 'rgba(255,255,255,0.1)',
-        paddingHorizontal: 12,
-        paddingVertical: 6,
-        borderRadius: 10,
-    },
-    btnPriceText: { color: Colors.accent, fontSize: 15, fontWeight: '800' },
-    btnMainText: { color: Colors.accent, fontSize: 17, fontWeight: '900' },
-
-    /* Fare Breakdown Card */
-    fareBreakdownCard: {
-        width: '100%',
-        backgroundColor: '#F9FAFB',
-        borderRadius: 20,
-        padding: 18,
-        marginBottom: 20,
-        borderWidth: 1,
-        borderColor: '#F3F4F6',
-    },
-    fareBreakdownTitle: {
-        fontSize: 13,
-        fontWeight: '900',
-        color: '#374151',
-        letterSpacing: 0.8,
-        textTransform: 'uppercase',
-        marginBottom: 14,
-    },
-    fareRow: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        paddingVertical: 6,
-    },
-    fareRowLeft: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 10,
-        flex: 1,
-    },
-    fareTypeDot: {
-        width: 8,
-        height: 8,
-        borderRadius: 4,
-    },
-    fareLineLabel: {
-        fontSize: 13,
-        fontWeight: '600',
-        color: '#4B5563',
-        flex: 1,
-    },
-    fareLineAmount: {
-        fontSize: 13,
-        fontWeight: '700',
-        color: '#1F2937',
-    },
-    fareLineNegative: {
-        color: '#10B981',
-    },
-    fareDivider: {
-        height: 1,
-        backgroundColor: '#E5E7EB',
-        marginVertical: 8,
-    },
-    fareTotalRow: {
-        marginTop: 4,
-        paddingTop: 8,
-        borderTopWidth: 1.5,
-        borderTopColor: '#E5E7EB',
-    },
-    fareTotalLabel: {
-        fontSize: 14,
-        fontWeight: '800',
-        color: '#111827',
-    },
-    fareTotalAmount: {
-        fontSize: 18,
-        fontWeight: '900',
-        color: '#025EE5',
     },
 
     /* Route Info Pills */
@@ -1301,7 +896,7 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         gap: 8,
-        marginBottom: 12,
+        marginBottom: 8,
     },
     routeInfoPill: {
         flexDirection: 'row',
@@ -1324,4 +919,30 @@ const styles = StyleSheet.create({
         color: '#9CA3AF',
         fontWeight: '500',
     },
+
+    /* Footer Styles */
+    footer: {
+        position: 'absolute',
+        bottom: 0,
+        width: '100%',
+        paddingHorizontal: 20,
+        paddingTop: 12,
+        paddingBottom: Platform.OS === 'ios' ? 34 : 16,
+        backgroundColor: '#fff',
+        borderTopWidth: 1,
+        borderTopColor: '#F3F4F6',
+        zIndex: 1,
+    },
+    actionRow: { flexDirection: 'row', gap: 12, alignItems: 'center' },
+    bookNowCompleteBtn: {
+        flex: 1,
+        backgroundColor: Colors.primary,
+        borderRadius: 16,
+        height: 56,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 12,
+    },
+    btnMainText: { color: Colors.accent, fontSize: 17, fontWeight: '800' },
 });
